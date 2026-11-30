@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +8,7 @@ from ..core.database import SessionLocal
 
 
 async def calculate_derived_indicators(
-    territory_codes: Optional[list[str]] = None,
+    territory_codes: list[str] | None = None,
 ) -> dict[str, Any]:
     territory_codes = territory_codes or ["3542602", "3514809"]
     results = {"calculated": [], "skipped": []}
@@ -191,8 +191,8 @@ async def _calculate_tourism_indicators(
 
 
 async def get_latest_periods(
-    territory_codes: Optional[list[str]] = None,
-    indicators: Optional[list[str]] = None,
+    territory_codes: list[str] | None = None,
+    indicators: list[str] | None = None,
 ) -> dict[str, Any]:
     territory_codes = territory_codes or ["3542602", "3514809"]
 

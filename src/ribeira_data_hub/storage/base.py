@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
-from typing import BinaryIO, Optional
+from typing import BinaryIO
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class StorageBackend(ABC):
         key: str,
         data: bytes,
         content_type: str = "application/octet-stream",
-        metadata: Optional[dict] = None,
+        metadata: dict | None = None,
     ) -> StorageObject:
         pass
 
@@ -36,7 +36,7 @@ class StorageBackend(ABC):
         pass
 
     @abstractmethod
-    async def head_object(self, bucket: str, key: str) -> Optional[StorageObject]:
+    async def head_object(self, bucket: str, key: str) -> StorageObject | None:
         pass
 
     @abstractmethod

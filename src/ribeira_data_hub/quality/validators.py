@@ -1,15 +1,13 @@
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from ..core.database import SessionLocal
-from ..pipelines.exceptions import PipelineValidationError
-
 
 TERRITORY_CODE_PATTERN = re.compile(r"^\d{7}$")
 PERIOD_PATTERN = re.compile(r"^\d{4}$")
 
 
-def validate_territory_code(code: str) -> Tuple[bool, Optional[str]]:
+def validate_territory_code(code: str) -> tuple[bool, str | None]:
     if not code:
         return False, "Territory code is required"
     if not TERRITORY_CODE_PATTERN.match(code):
@@ -17,7 +15,7 @@ def validate_territory_code(code: str) -> Tuple[bool, Optional[str]]:
     return True, None
 
 
-def validate_period(period: str) -> Tuple[bool, Optional[str]]:
+def validate_period(period: str) -> tuple[bool, str | None]:
     if not period:
         return False, "Period is required"
     if not PERIOD_PATTERN.match(period):
@@ -28,7 +26,7 @@ def validate_period(period: str) -> Tuple[bool, Optional[str]]:
     return True, None
 
 
-def validate_numeric_value(value: Any, indicator_code: str = "") -> Tuple[bool, Optional[str], Optional[float]]:
+def validate_numeric_value(value: Any, indicator_code: str = "") -> tuple[bool, str | None, float | None]:
     if value is None:
         return True, None, None
     if isinstance(value, (int, float)):
@@ -41,7 +39,7 @@ def validate_numeric_value(value: Any, indicator_code: str = "") -> Tuple[bool, 
     return False, f"Invalid value type: {type(value)}", None
 
 
-def validate_indicator_code(code: str) -> Tuple[bool, Optional[str]]:
+def validate_indicator_code(code: str) -> tuple[bool, str | None]:
     if not code:
         return False, "Indicator code is required"
     known_indicators = {
@@ -61,8 +59,8 @@ async def validate_observation(
     indicator_code: str,
     reference_period: str,
     value: Any,
-    dimensions: Optional[Dict[str, Any]] = None,
-) -> Tuple[bool, List[str]]:
+    dimensions: dict[str, Any] | None = None,
+) -> tuple[bool, list[str]]:
     errors = []
 
     valid, err = validate_territory_code(territory_code)

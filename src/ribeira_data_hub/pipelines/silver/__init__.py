@@ -3,16 +3,15 @@ from datetime import datetime
 
 import polars as pl
 
-from ..executor import PipelineExecutor
 from ..context import PipelineContext
+from ..exceptions import BronzeSnapshotNotFoundError, PipelineExecutionError
+from ..executor import PipelineExecutor
 from ..schemas import PipelineStatus
-from ..exceptions import PipelineExecutionError, BronzeSnapshotNotFoundError
 
 
 class SilverPipeline(PipelineExecutor):
     async def _execute_pipeline(self, context: PipelineContext, session):
         pipeline_code = context.pipeline_code
-        config = context.pipeline_config
 
         if pipeline_code == "ibge-localities":
             await self._transform_localities(context, session)
@@ -154,30 +153,136 @@ class SilverPipeline(PipelineExecutor):
             indicator_code = self._map_dataset_to_indicator(dataset)
             unit = self._get_indicator_unit(dataset)
 
+            # Determine the actual period to use - if "latest", find the latest in the data
+            actual_period = period
+            if period == "latest" and raw_data:
+                # Find the latest period from the first data item
+                for item in raw_data:
+                    if isinstance(item, dict) and "resultados" in item:
+                        for resultado in item.get("resultados", []):
+                            for serie in resultado.get("series", []):
+                                serie_data = serie.get("serie", {})
+                                if serie_data:
+                                    # Get the latest period (max key)
+                                    periods = [int(p) for p in serie_data.keys() if p.isdigit()]
+                                    if periods:
+                                        actual_period = str(max(periods))
+                                        break
+                            if actual_period != period:
+                                break
+                    if actual_period != period:
+                        break
+
             observations = []
             for item in raw_data:
                 if isinstance(item, dict):
-                    locality = item.get("localidade", {})
-                    code = locality.get("id") if isinstance(locality, dict) else None
-                    value = item.get("resultado", [])
-                    if value and isinstance(value, list):
-                        val = value[0] if value[0] is not None else None
-                    else:
-                        val = None
-
-                    if code and val is not None:
-                        observations.append({
-                            "territory_code": str(code),
-                            "indicator_code": indicator_code,
-                            "reference_period": str(period),
-                            "dimensions": {},
-                            "value": float(val) if isinstance(val, (int, float)) else None,
-                            "raw_value": str(val),
-                            "value_status": "valid" if val is not None else "missing",
-                            "unit": unit,
-                            "snapshot_id": context.bronze_snapshot_id,
-                            "run_id": context.run.id,
-                        })
+                    # Handle new IBGE Agregados format: resultados -> series -> localidade/serie
+                    if "resultados" in item:
+                        for resultado in item.get("resultados", []):
+                            for serie in resultado.get("series", []):
+                                locality = serie.get("localidade", {})
+                                code = locality.get("id") if isinstance(locality, dict) else None
+                                serie_data = serie.get("serie", {})
+                                # Get value for the actual period
+                                val = serie_data.get(str(actual_period))
+                                if code and val is not None and val != "":
+                                    try:
+                                        num_val = float(val)
+                                        observations.append({
+                                            "territory_code": str(code),
+                                            "indicator_code": indicator_code,
+                                            "reference_period": str(period),
+                                            "dimensions": {},
+                                            "value": num_val,
+                                            "raw_value": str(val),
+                                            "value_status": "valid",
+                                            "unit": unit,
+                                            "snapshot_id": context.bronze_snapshot_id,
+                                            "run_id": context.run.id,
+                                        })
+                                    except (ValueError, TypeError):
+                                        observations.append({
+                                            "territory_code": str(code),
+                                            "indicator_code": indicator_code,
+                                            "reference_period": str(period),
+                                            "dimensions": {},
+                                            "value": None,
+                                            "raw_value": str(val),
+                                            "value_status": "invalid",
+                                            "unit": unit,
+                                            "snapshot_id": context.bronze_snapshot_id,
+                                            "run_id": context.run.id,
+                                        })
+                                        context.records_invalid += 1
+                    # Handle old format: localidade/resultado
+                    elif "localidade" in item:
+                        locality = item.get("localidade", {})
+                        code = locality.get("id") if isinstance(locality, dict) else None
+                        value = item.get("resultado", [])
+                        if value and isinstance(value, list):
+                            val = value[0] if value[0] is not None else None
+                        if code and val is not None and val != "":
+                            try:
+                                num_val = float(val)
+                                observations.append({
+                                    "territory_code": str(code),
+                                    "indicator_code": indicator_code,
+                                    "reference_period": str(period),
+                                    "dimensions": {},
+                                    "value": num_val,
+                                    "raw_value": str(val),
+                                    "value_status": "valid",
+                                    "unit": unit,
+                                    "snapshot_id": context.bronze_snapshot_id,
+                                    "run_id": context.run.id,
+                                })
+                            except (ValueError, TypeError):
+                                observations.append({
+                                    "territory_code": str(code),
+                                    "indicator_code": indicator_code,
+                                    "reference_period": str(period),
+                                    "dimensions": {},
+                                    "value": None,
+                                    "raw_value": str(val),
+                                    "value_status": "invalid",
+                                    "unit": unit,
+                                    "snapshot_id": context.bronze_snapshot_id,
+                                    "run_id": context.run.id,
+                                })
+                                context.records_invalid += 1
+                    # Handle SIDRA format: D1C/V
+                    elif "D1C" in item or ("D3C" in item and "D1C" in item):
+                        code = item.get("D1C")
+                        val = item.get("V")
+                        if code and val is not None and val != "":
+                            try:
+                                num_val = float(val)
+                                observations.append({
+                                    "territory_code": str(code),
+                                    "indicator_code": indicator_code,
+                                    "reference_period": str(period),
+                                    "dimensions": {},
+                                    "value": num_val,
+                                    "raw_value": str(val),
+                                    "value_status": "valid",
+                                    "unit": unit,
+                                    "snapshot_id": context.bronze_snapshot_id,
+                                    "run_id": context.run.id,
+                                })
+                            except (ValueError, TypeError):
+                                observations.append({
+                                    "territory_code": str(code),
+                                    "indicator_code": indicator_code,
+                                    "reference_period": str(period),
+                                    "dimensions": {},
+                                    "value": None,
+                                    "raw_value": str(val),
+                                    "value_status": "invalid",
+                                    "unit": unit,
+                                    "snapshot_id": context.bronze_snapshot_id,
+                                    "run_id": context.run.id,
+                                })
+                                context.records_invalid += 1
                     elif code:
                         observations.append({
                             "territory_code": str(code),
@@ -289,6 +394,9 @@ class SilverPipeline(PipelineExecutor):
             raise
 
     async def _transform_economy(self, context: PipelineContext, session):
+        await self._transform_demography(context, session)
+
+    async def _transform_census(self, context: PipelineContext, session):
         await self._transform_demography(context, session)
 
     async def _transform_cadastur(self, context: PipelineContext, session):

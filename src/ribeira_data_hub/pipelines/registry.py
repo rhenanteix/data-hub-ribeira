@@ -1,19 +1,18 @@
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from sqlalchemy import text
 
-from .schemas import PipelineConfig, PipelineRetryPolicy
-from .exceptions import PipelineNotFoundError, PipelineDisabledError, PipelineValidationError
-from .models import PipelineDefinition
 from ..core.database import SessionLocal
+from .exceptions import PipelineDisabledError, PipelineNotFoundError, PipelineValidationError
+from .models import PipelineDefinition
+from .schemas import PipelineConfig, PipelineRetryPolicy
 
 
 class PipelineRegistry:
-    def __init__(self, config_path: Optional[str] = None):
-        self._pipelines: Dict[str, PipelineConfig] = {}
+    def __init__(self, config_path: str | None = None):
+        self._pipelines: dict[str, PipelineConfig] = {}
         self._config_path = config_path
         self._load_builtin_pipelines()
         if config_path:
@@ -39,14 +38,11 @@ class PipelineRegistry:
             ),
             PipelineConfig(
                 pipeline_code="ibge-demography",
-                name="IBGE Demografia",
-                description="Atualização de indicadores demográficos: estimativa populacional, censo, área territorial, densidade",
+                name="IBGE Demografia - Estimativas Populacionais",
+                description="Atualização de estimativas populacionais anuais do IBGE (agregado 6579)",
                 source="IBGE",
                 datasets=[
                     "population_estimate",
-                    "census_population",
-                    "census_territorial_area",
-                    "population_density",
                 ],
                 version="1.0.0",
                 enabled=True,
@@ -59,9 +55,29 @@ class PipelineRegistry:
                 dependencies=["ibge-localities"],
             ),
             PipelineConfig(
+                pipeline_code="ibge-census",
+                name="IBGE Censo Demográfico",
+                description="Dados do Censo Demográfico 2022: população, área territorial, densidade (agregado 4714)",
+                source="IBGE",
+                datasets=[
+                    "census_population",
+                    "census_territorial_area",
+                    "population_density",
+                ],
+                version="1.0.0",
+                enabled=True,
+                schedule="0 2 * * 2",
+                timezone="America/Sao_Paulo",
+                timeout_seconds=3600,
+                retry_policy=PipelineRetryPolicy(max_retries=2),
+                concurrency_limit=1,
+                territory_scope=["3542602", "3514809"],
+                dependencies=["ibge-localities"],
+            ),
+            PipelineConfig(
                 pipeline_code="ibge-economy",
-                name="IBGE Economia",
-                description="Atualização de indicadores econômicos: PIB municipal, PIB per capita, VAs setoriais",
+                name="IBGE Economia - PIB Municipal",
+                description="Atualização de indicadores econômicos: PIB municipal, PIB per capita, VAs setoriais (agregado 5938)",
                 source="IBGE",
                 datasets=[
                     "municipality_gdp",
@@ -73,7 +89,7 @@ class PipelineRegistry:
                 ],
                 version="1.0.0",
                 enabled=True,
-                schedule="0 2 * * 2",
+                schedule="0 2 * * 3",
                 timezone="America/Sao_Paulo",
                 timeout_seconds=3600,
                 retry_policy=PipelineRetryPolicy(max_retries=2),
@@ -116,7 +132,7 @@ class PipelineRegistry:
                 retry_policy=PipelineRetryPolicy(max_retries=1),
                 concurrency_limit=1,
                 territory_scope=["3542602", "3514809"],
-                dependencies=["ibge-demography", "ibge-economy", "cadastur-ingestion"],
+                dependencies=["ibge-demography", "ibge-census", "ibge-economy", "cadastur-ingestion"],
             ),
             PipelineConfig(
                 pipeline_code="freshness-check",
@@ -191,16 +207,16 @@ class PipelineRegistry:
             raise PipelineDisabledError(f"Pipeline is disabled: {pipeline_code}")
         return pipeline
 
-    def list_all(self) -> List[PipelineConfig]:
+    def list_all(self) -> list[PipelineConfig]:
         return list(self._pipelines.values())
 
-    def list_enabled(self) -> List[PipelineConfig]:
+    def list_enabled(self) -> list[PipelineConfig]:
         return [p for p in self._pipelines.values() if p.enabled]
 
-    def list_scheduled(self) -> List[PipelineConfig]:
+    def list_scheduled(self) -> list[PipelineConfig]:
         return [p for p in self._pipelines.values() if p.enabled and p.schedule]
 
-    def validate_territory_scope(self, pipeline_code: str, territory_codes: List[str]) -> List[str]:
+    def validate_territory_scope(self, pipeline_code: str, territory_codes: list[str]) -> list[str]:
         pipeline = self.get(pipeline_code)
         if not pipeline.territory_scope:
             return territory_codes
@@ -324,10 +340,10 @@ class PipelineRegistry:
             await session.commit()
 
 
-_registry: Optional[PipelineRegistry] = None
+_registry: PipelineRegistry | None = None
 
 
-def get_pipeline_registry(config_path: Optional[str] = None) -> PipelineRegistry:
+def get_pipeline_registry(config_path: str | None = None) -> PipelineRegistry:
     global _registry
     if _registry is None:
         _registry = PipelineRegistry(config_path)

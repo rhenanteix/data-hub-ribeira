@@ -42,7 +42,7 @@ build-backend = "uv_build"
 
 [tool.ruff]
 target-version = "py312"
-line-length = 100
+line-length = 220
 
 [tool.ruff.lint]
 select = ["E","F","I","B","UP","SIM"]

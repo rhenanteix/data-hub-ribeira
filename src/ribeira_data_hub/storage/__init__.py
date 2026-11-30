@@ -1,6 +1,6 @@
 from .base import StorageBackend, StorageObject
-from .s3 import S3StorageBackend
 from .filesystem import LocalFilesystemStorageBackend
+from .s3 import S3StorageBackend
 from .service import StorageService, get_storage_service
 
 __all__ = [

@@ -1,10 +1,9 @@
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional, List
 
 from ..dependencies import get_db
-from ...analytics.aggregations import get_latest_periods
 
 router = APIRouter()
 
@@ -29,7 +28,7 @@ async def indicator_observations(code: str, db: AsyncSession = Depends(get_db)):
 @router.get("/indicators/{code}/history")
 async def indicator_history(
     code: str,
-    territory: Optional[str] = Query(None, description="Municipality code"),
+    territory: str | None = Query(None, description="Municipality code"),
     limit: int = Query(100, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
 ):
@@ -62,7 +61,7 @@ async def indicator_metadata(code: str, db: AsyncSession = Depends(get_db)):
 @router.get("/indicators/{code}/derived")
 async def indicator_derived(
     code: str,
-    territory: Optional[str] = Query(None, description="Municipality code"),
+    territory: str | None = Query(None, description="Municipality code"),
     db: AsyncSession = Depends(get_db),
 ):
     q = """SELECT * FROM gold.derived_indicators WHERE indicator_code = :code"""

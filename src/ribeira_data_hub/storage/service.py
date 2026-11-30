@@ -1,17 +1,16 @@
 from typing import Optional
 
-from .base import StorageBackend, StorageObject
-from .s3 import S3StorageBackend
-from .filesystem import LocalFilesystemStorageBackend
 from ..core.config import settings
-
+from .base import StorageBackend, StorageObject
+from .filesystem import LocalFilesystemStorageBackend
+from .s3 import S3StorageBackend
 
 _storage_service: Optional["StorageService"] = None
 
 
 class StorageService:
     def __init__(self):
-        self._backend: Optional[StorageBackend] = None
+        self._backend: StorageBackend | None = None
         self._bucket = settings.s3_bucket
 
     @property
@@ -37,8 +36,8 @@ class StorageService:
         key: str,
         data: bytes,
         content_type: str = "application/octet-stream",
-        metadata: Optional[dict] = None,
-        bucket: Optional[str] = None,
+        metadata: dict | None = None,
+        bucket: str | None = None,
     ) -> StorageObject:
         return await self.backend.put_object(
             bucket=bucket or self._bucket,
@@ -48,25 +47,25 @@ class StorageService:
             metadata=metadata,
         )
 
-    async def get_object(self, key: str, bucket: Optional[str] = None) -> bytes:
+    async def get_object(self, key: str, bucket: str | None = None) -> bytes:
         return await self.backend.get_object(bucket=bucket or self._bucket, key=key)
 
-    async def get_object_stream(self, key: str, bucket: Optional[str] = None):
+    async def get_object_stream(self, key: str, bucket: str | None = None):
         return await self.backend.get_object_stream(bucket=bucket or self._bucket, key=key)
 
-    async def head_object(self, key: str, bucket: Optional[str] = None) -> Optional[StorageObject]:
+    async def head_object(self, key: str, bucket: str | None = None) -> StorageObject | None:
         return await self.backend.head_object(bucket=bucket or self._bucket, key=key)
 
-    async def exists(self, key: str, bucket: Optional[str] = None) -> bool:
+    async def exists(self, key: str, bucket: str | None = None) -> bool:
         return await self.backend.exists(bucket=bucket or self._bucket, key=key)
 
-    async def delete_object(self, key: str, bucket: Optional[str] = None) -> bool:
+    async def delete_object(self, key: str, bucket: str | None = None) -> bool:
         return await self.backend.delete_object(bucket=bucket or self._bucket, key=key)
 
-    async def verify_integrity(self, key: str, expected_checksum: str, bucket: Optional[str] = None) -> bool:
+    async def verify_integrity(self, key: str, expected_checksum: str, bucket: str | None = None) -> bool:
         return await self.backend.verify_integrity(bucket=bucket or self._bucket, key=key, expected_checksum=expected_checksum)
 
-    async def list_objects(self, prefix: str = "", bucket: Optional[str] = None) -> list[StorageObject]:
+    async def list_objects(self, prefix: str = "", bucket: str | None = None) -> list[StorageObject]:
         return await self.backend.list_objects(bucket=bucket or self._bucket, prefix=prefix)
 
     def build_bronze_key(self, source: str, dataset: str, partition: str, checksum: str, extension: str = "json") -> str:

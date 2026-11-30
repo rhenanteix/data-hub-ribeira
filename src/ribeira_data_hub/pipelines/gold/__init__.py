@@ -1,16 +1,15 @@
 import json
 from datetime import datetime
 
-from ..executor import PipelineExecutor
 from ..context import PipelineContext
-from ..schemas import PipelineStatus
 from ..exceptions import PipelineExecutionError
+from ..executor import PipelineExecutor
+from ..schemas import PipelineStatus
 
 
 class GoldPipeline(PipelineExecutor):
     async def _execute_pipeline(self, context: PipelineContext, session):
         pipeline_code = context.pipeline_code
-        config = context.pipeline_config
 
         if pipeline_code == "gold-consolidation":
             await self._consolidate_gold(context, session)

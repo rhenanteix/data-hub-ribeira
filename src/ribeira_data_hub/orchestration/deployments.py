@@ -1,13 +1,13 @@
 from prefect.deployments import Deployment
 
 from .flows import (
-    ibge_localities_flow,
+    cadastur_ingestion_flow,
+    freshness_check_flow,
+    gold_consolidation_flow,
+    historical_backfill_flow,
     ibge_demography_flow,
     ibge_economy_flow,
-    cadastur_ingestion_flow,
-    gold_consolidation_flow,
-    freshness_check_flow,
-    historical_backfill_flow,
+    ibge_localities_flow,
     snapshot_reprocessing_flow,
 )
 from .schedules import PIPELINE_SCHEDULES

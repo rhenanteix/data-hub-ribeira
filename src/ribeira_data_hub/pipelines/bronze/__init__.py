@@ -4,18 +4,23 @@ from typing import Any
 
 from ...catalog.datasets import DATASETS
 from ...connectors.cadastur import CadasturConnector
-from ...connectors.ibge import IBGEConnector
+from ...connectors.ibge import (
+    VARIABLE_MAPPING,
+    IBGECensusConnector,
+    IBGEConnector,
+    IBGEDemographyConnector,
+    IBGEEconomyConnector,
+)
 from ...storage.checksum import calculate_sha256
-from ..executor import PipelineExecutor
 from ..context import PipelineContext
-from ..schemas import PipelineStatus
 from ..exceptions import PipelineExecutionError
+from ..executor import PipelineExecutor
+from ..schemas import PipelineStatus
 
 
 class BronzePipeline(PipelineExecutor):
     async def _execute_pipeline(self, context: PipelineContext, session):
         pipeline_code = context.pipeline_code
-        config = context.pipeline_config
 
         print(f"DEBUG: _execute_pipeline called with pipeline_code={pipeline_code}")
 
@@ -24,6 +29,8 @@ class BronzePipeline(PipelineExecutor):
             await self._collect_ibge_localities(context, session)
         elif pipeline_code == "ibge-demography":
             await self._collect_ibge_demography(context, session)
+        elif pipeline_code == "ibge-census":
+            await self._collect_ibge_census(context, session)
         elif pipeline_code == "ibge-economy":
             await self._collect_ibge_economy(context, session)
         elif pipeline_code == "cadastur-ingestion":
@@ -69,7 +76,7 @@ class BronzePipeline(PipelineExecutor):
     async def _collect_ibge_demography(self, context: PipelineContext, session):
         task_run = await self.create_task_run(session, context.run.id, "collect_demography")
         try:
-            connector = IBGEConnector()
+            connector = IBGEDemographyConnector()
             dataset_codes = context.pipeline_config.datasets
 
             for dataset_code in dataset_codes:
@@ -81,10 +88,19 @@ class BronzePipeline(PipelineExecutor):
                 external_id = dataset_info["external_id"]
                 variable_code = self._get_variable_code(dataset_code)
 
-                periods, _, _ = await connector.aggregates_periods()
-                target_period = context.reference_period or str(periods[-1]) if periods else "latest"
+                period = context.reference_period or "latest"
+                policy_str = "latest" if period == "latest" else "exact"
 
-                data, url, params = await connector.aggregates_values(target_period, context.territory_codes)
+                data = await connector.collect(
+                    dataset_code=dataset_code,
+                    period=period,
+                    municipalities=context.territory_codes,
+                )
+
+                if isinstance(data, dict) and "error" in data:
+                    context.add_error("collect_demography", data["error"])
+                    continue
+
                 context.records_received += len(data) if isinstance(data, list) else 1
                 context.bytes_downloaded += len(json.dumps(data, ensure_ascii=False).encode())
 
@@ -93,14 +109,14 @@ class BronzePipeline(PipelineExecutor):
                     "dataset": dataset_code,
                     "external_id": external_id,
                     "variable": variable_code,
-                    "period": target_period,
+                    "period": period,
                     "data": data,
                     "collected_at": datetime.utcnow().isoformat(),
-                    "parameters": params,
+                    "parameters": {"policy": policy_str},
                 }
 
                 await self._store_bronze_snapshot(
-                    context, session, payload, "ibge", dataset_code, f"period={target_period}"
+                    context, session, payload, "ibge", dataset_code, f"period={period}"
                 )
 
             await self.complete_task_run(session, task_run, PipelineStatus.SUCCESS, records_processed=context.records_received)
@@ -109,10 +125,62 @@ class BronzePipeline(PipelineExecutor):
             context.add_error("collect_demography", str(e))
             raise
 
+    async def _collect_ibge_census(self, context: PipelineContext, session):
+        task_run = await self.create_task_run(session, context.run.id, "collect_census")
+        try:
+            connector = IBGECensusConnector()
+            dataset_codes = context.pipeline_config.datasets
+
+            for dataset_code in dataset_codes:
+                dataset_info = next((d for d in DATASETS if d["code"] == dataset_code), None)
+                if not dataset_info:
+                    context.add_error("collect_census", f"Dataset not found: {dataset_code}")
+                    continue
+
+                external_id = dataset_info["external_id"]
+                variable_code = self._get_variable_code(dataset_code)
+
+                period = context.reference_period or "2022"
+                policy_str = "exact"
+
+                data = await connector.collect(
+                    dataset_code=dataset_code,
+                    period=period,
+                    municipalities=context.territory_codes,
+                )
+
+                if isinstance(data, dict) and "error" in data:
+                    context.add_error("collect_census", data["error"])
+                    continue
+
+                context.records_received += len(data) if isinstance(data, list) else 1
+                context.bytes_downloaded += len(json.dumps(data, ensure_ascii=False).encode())
+
+                payload = {
+                    "source": "ibge_agregados",
+                    "dataset": dataset_code,
+                    "external_id": external_id,
+                    "variable": variable_code,
+                    "period": period,
+                    "data": data,
+                    "collected_at": datetime.utcnow().isoformat(),
+                    "parameters": {"policy": policy_str},
+                }
+
+                await self._store_bronze_snapshot(
+                    context, session, payload, "ibge", dataset_code, f"period={period}"
+                )
+
+            await self.complete_task_run(session, task_run, PipelineStatus.SUCCESS, records_processed=context.records_received)
+        except Exception as e:
+            await self.complete_task_run(session, task_run, PipelineStatus.FAILED, error_details={"error": str(e)})
+            context.add_error("collect_census", str(e))
+            raise
+
     async def _collect_ibge_economy(self, context: PipelineContext, session):
         task_run = await self.create_task_run(session, context.run.id, "collect_economy")
         try:
-            connector = IBGEConnector()
+            connector = IBGEEconomyConnector()
             dataset_codes = context.pipeline_config.datasets
 
             for dataset_code in dataset_codes:
@@ -124,10 +192,19 @@ class BronzePipeline(PipelineExecutor):
                 external_id = dataset_info["external_id"]
                 variable_code = self._get_variable_code(dataset_code)
 
-                periods, _, _ = await connector.aggregates_periods()
-                target_period = context.reference_period or str(periods[-1]) if periods else "latest"
+                period = context.reference_period or "latest"
+                policy_str = "latest" if period == "latest" else "exact"
 
-                data, url, params = await connector.aggregates_values(target_period, context.territory_codes)
+                data = await connector.collect(
+                    dataset_code=dataset_code,
+                    period=period,
+                    municipalities=context.territory_codes,
+                )
+
+                if isinstance(data, dict) and "error" in data:
+                    context.add_error("collect_economy", data["error"])
+                    continue
+
                 context.records_received += len(data) if isinstance(data, list) else 1
                 context.bytes_downloaded += len(json.dumps(data, ensure_ascii=False).encode())
 
@@ -136,14 +213,14 @@ class BronzePipeline(PipelineExecutor):
                     "dataset": dataset_code,
                     "external_id": external_id,
                     "variable": variable_code,
-                    "period": target_period,
+                    "period": period,
                     "data": data,
                     "collected_at": datetime.utcnow().isoformat(),
-                    "parameters": params,
+                    "parameters": {"policy": policy_str},
                 }
 
                 await self._store_bronze_snapshot(
-                    context, session, payload, "ibge", dataset_code, f"period={target_period}"
+                    context, session, payload, "ibge", dataset_code, f"period={period}"
                 )
 
             await self.complete_task_run(session, task_run, PipelineStatus.SUCCESS, records_processed=context.records_received)
@@ -176,19 +253,10 @@ class BronzePipeline(PipelineExecutor):
             raise
 
     def _get_variable_code(self, dataset_code: str) -> str:
-        mapping = {
-            "population_estimate": "9324",
-            "census_population": "93",
-            "census_territorial_area": "1000288",
-            "population_density": "94",
-            "municipality_gdp": "548",
-            "municipality_gdp_per_capita": "549",
-            "agriculture_gva": "550",
-            "industry_gva": "551",
-            "services_gva": "552",
-            "public_administration_gva": "553",
-        }
-        return mapping.get(dataset_code, "0")
+        for _ext_id, mapping in VARIABLE_MAPPING.items():
+            if dataset_code in mapping:
+                return mapping[dataset_code]
+        return "0"
 
     async def _store_bronze_snapshot(
         self,

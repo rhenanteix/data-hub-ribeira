@@ -1,10 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
 
 from ..dependencies import get_db
-from ...analytics.aggregations import get_latest_periods
 
 router = APIRouter()
 

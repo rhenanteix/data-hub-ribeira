@@ -1,14 +1,13 @@
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any
 
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
 
 from ..core.database import SessionLocal
 from ..storage.service import get_storage_service
 
 
-async def reconcile_pipeline_runs() -> Dict[str, Any]:
+async def reconcile_pipeline_runs() -> dict[str, Any]:
     results = {
         "orphaned_runs": [],
         "inconsistent_runs": [],
@@ -50,7 +49,7 @@ async def reconcile_pipeline_runs() -> Dict[str, Any]:
     return results
 
 
-async def reconcile_storage_objects() -> Dict[str, Any]:
+async def reconcile_storage_objects() -> dict[str, Any]:
     storage = get_storage_service()
     results = {
         "orphaned_objects": [],

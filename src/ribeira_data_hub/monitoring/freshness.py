@@ -1,15 +1,15 @@
 from datetime import datetime, timedelta
-from enum import Enum
-from typing import Any, Dict, List, Optional
+from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.database import SessionLocal
 from ..catalog.datasets import DATASETS
+from ..core.database import SessionLocal
 
 
-class FreshnessState(str, Enum):
+class FreshnessState(StrEnum):
     FRESH = "fresh"
     STALE = "stale"
     UNKNOWN = "unknown"
@@ -18,28 +18,21 @@ class FreshnessState(str, Enum):
 
 
 DATASET_FRESHNESS_POLICIES = {
-    "population_estimate": {"max_age_days": 400, "grace_period_days": 30, "frequency": "annual"},
-    "census_population": {"max_age_days": 3650, "grace_period_days": 365, "frequency": "decennial"},
-    "census_territorial_area": {"max_age_days": 3650, "grace_period_days": 365, "frequency": "decennial"},
-    "population_density": {"max_age_days": 3650, "grace_period_days": 365, "frequency": "decennial"},
-    "municipality_gdp": {"max_age_days": 730, "grace_period_days": 60, "frequency": "annual"},
-    "municipality_gdp_per_capita": {"max_age_days": 730, "grace_period_days": 60, "frequency": "annual"},
-    "agriculture_gva": {"max_age_days": 730, "grace_period_days": 60, "frequency": "annual"},
-    "industry_gva": {"max_age_days": 730, "grace_period_days": 60, "frequency": "annual"},
-    "services_gva": {"max_age_days": 730, "grace_period_days": 60, "frequency": "annual"},
-    "public_administration_gva": {"max_age_days": 730, "grace_period_days": 60, "frequency": "annual"},
-    "registered_accommodation_providers": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
-    "registered_food_service_providers": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
-    "registered_travel_agencies": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
-    "registered_tourism_providers": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
+    "6579": {"max_age_days": 400, "grace_period_days": 30, "frequency": "annual"},
+    "4714": {"max_age_days": 3650, "grace_period_days": 365, "frequency": "decennial"},
+    "5938": {"max_age_days": 730, "grace_period_days": 60, "frequency": "annual"},
+    "cadastur_accommodation": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
+    "cadastur_food_service": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
+    "cadastur_travel_agencies": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
+    "cadastur_tourism_providers": {"max_age_days": 60, "grace_period_days": 15, "frequency": "monthly"},
 }
 
 
 async def check_dataset_freshness(
     session: AsyncSession,
     dataset_code: str,
-    territory_codes: Optional[List[str]] = None,
-) -> Dict[str, Any]:
+    territory_codes: list[str] | None = None,
+) -> dict[str, Any]:
     policy = DATASET_FRESHNESS_POLICIES.get(dataset_code, {"max_age_days": 365, "grace_period_days": 30})
 
     result = await session.execute(
@@ -47,11 +40,13 @@ async def check_dataset_freshness(
             SELECT
                 o.territory_code,
                 MAX(o.reference_period) as latest_period,
-                MAX(o.created_at) as latest_update,
+                MAX(pr.finished_at) as latest_update,
                 COUNT(*) as observation_count
             FROM silver.observations o
             JOIN catalog.indicator_definitions i ON i.code = o.indicator_code
-            WHERE i.code = :dataset
+            JOIN catalog.datasets d ON d.id = i.dataset_id
+            JOIN ops.pipeline_runs pr ON pr.id = o.run_id
+            WHERE d.external_id = :dataset
             GROUP BY o.territory_code
         """),
         {"dataset": dataset_code},
@@ -129,8 +124,8 @@ async def check_dataset_freshness(
 
 
 async def check_all_freshness(
-    territory_codes: Optional[List[str]] = None,
-) -> List[Dict[str, Any]]:
+    territory_codes: list[str] | None = None,
+) -> list[dict[str, Any]]:
     results = []
     async with SessionLocal() as session:
         for dataset in DATASETS:
@@ -142,8 +137,8 @@ async def check_all_freshness(
 
 async def get_freshness_status(
     dataset_code: str,
-    territory_code: Optional[str] = None,
-) -> Dict[str, Any]:
+    territory_code: str | None = None,
+) -> dict[str, Any]:
     async with SessionLocal() as session:
         territory_codes = [territory_code] if territory_code else None
         return await check_dataset_freshness(session, dataset_code, territory_codes)

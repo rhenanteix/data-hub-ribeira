@@ -1,14 +1,12 @@
 import mimetypes
-from datetime import datetime
-from typing import Optional
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+from ..core.config import settings
 from .base import StorageBackend, StorageObject
 from .checksum import calculate_sha256, verify_checksum
-from ..core.config import settings
 
 
 class S3StorageBackend(StorageBackend):
@@ -44,7 +42,7 @@ class S3StorageBackend(StorageBackend):
         key: str,
         data: bytes,
         content_type: str = "application/octet-stream",
-        metadata: Optional[dict] = None,
+        metadata: dict | None = None,
     ) -> StorageObject:
         checksum = calculate_sha256(data)
         if content_type == "application/octet-stream":
@@ -78,7 +76,7 @@ class S3StorageBackend(StorageBackend):
         response = self.client.get_object(Bucket=bucket, Key=key)
         return response["Body"]
 
-    async def head_object(self, bucket: str, key: str) -> Optional[StorageObject]:
+    async def head_object(self, bucket: str, key: str) -> StorageObject | None:
         try:
             head = self.client.head_object(Bucket=bucket, Key=key)
             checksum = head.get("Metadata", {}).get("checksum", "")

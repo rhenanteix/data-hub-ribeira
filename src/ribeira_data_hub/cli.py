@@ -1,7 +1,7 @@
 import asyncio
 import json
+
 import typer
-from typing import Optional, List
 
 app = typer.Typer()
 
@@ -90,16 +90,16 @@ def pipelines_list():
 @pipeline_app.command("run")
 def pipelines_run(
     code: str = typer.Option(..., "--code"),
-    municipalities: Optional[str] = typer.Option(None, "--municipalities"),
-    period: Optional[str] = typer.Option(None, "--period"),
-    parameters: Optional[str] = typer.Option(None, "--parameters"),
+    municipalities: str | None = typer.Option(None, "--municipalities"),
+    period: str | None = typer.Option(None, "--period"),
+    parameters: str | None = typer.Option(None, "--parameters"),
 ):
     async def run():
         from .pipelines.bronze import bronze_pipeline
-        from .pipelines.silver import silver_pipeline
         from .pipelines.gold import gold_pipeline
         from .pipelines.registry import get_pipeline_registry
         from .pipelines.schemas import PipelineStatus
+        from .pipelines.silver import silver_pipeline
 
         registry = get_pipeline_registry()
         config = registry.get_enabled(code)
@@ -121,11 +121,13 @@ def pipelines_run(
             typer.echo(f"Bronze: {bronze_run.status.value} (records: {bronze_run.records_received})")
 
             if bronze_run.status in (PipelineStatus.SUCCESS, PipelineStatus.PARTIAL_SUCCESS):
+                silver_params = dict(params)
+                silver_params['bronze_snapshot_id'] = bronze_run.bronze_snapshot_id
                 silver_run = await silver_pipeline.execute(
                     pipeline_code=code,
                     territory_codes=territory_codes,
                     reference_period=period,
-                    parameters=params,
+                    parameters=silver_params,
                     layer="silver",
                 )
                 typer.echo(f"Silver: {silver_run.status.value} (inserted: {silver_run.records_inserted}, updated: {silver_run.records_updated})")
@@ -148,7 +150,7 @@ def pipelines_run(
 @pipeline_app.command("history")
 def pipelines_history(
     limit: int = typer.Option(20, "--limit"),
-    pipeline_code: Optional[str] = typer.Option(None, "--code"),
+    pipeline_code: str | None = typer.Option(None, "--code"),
 ):
     async def run():
         from .monitoring.execution import get_execution_history
@@ -232,9 +234,10 @@ def storage_migrate(
     dry_run: bool = typer.Option(False, "--dry-run"),
 ):
     async def run():
-        from .storage.service import get_storage_service
-        from .core.database import SessionLocal
         from sqlalchemy import text
+
+        from .core.database import SessionLocal
+        from .storage.service import get_storage_service
 
         storage = get_storage_service()
         typer.echo(f"Migrating to {storage.backend.__class__.__name__} (dry_run={dry_run})")
@@ -286,7 +289,7 @@ app.add_typer(gold_app, name="gold")
 
 @gold_app.command("refresh")
 def gold_refresh(
-    municipalities: Optional[str] = typer.Option(None, "--municipalities"),
+    municipalities: str | None = typer.Option(None, "--municipalities"),
 ):
     async def run():
         from .pipelines.gold import gold_pipeline
@@ -307,7 +310,7 @@ app.add_typer(freshness_app, name="freshness")
 
 @freshness_app.command("check")
 def freshness_check(
-    municipalities: Optional[str] = typer.Option(None, "--municipalities"),
+    municipalities: str | None = typer.Option(None, "--municipalities"),
 ):
     async def run():
         from .monitoring.freshness import check_all_freshness
@@ -339,8 +342,9 @@ def orchestration_bootstrap():
 @orchestration_app.command("register-deployments")
 def orchestration_register_deployments():
     async def run():
-        from .orchestration.deployments import build_deployments
         from prefect import serve
+
+        from .orchestration.deployments import build_deployments
 
         deployments = build_deployments()
         typer.echo(f"Starting {len(deployments)} deployments...")

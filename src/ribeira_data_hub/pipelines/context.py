@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .schemas import PipelineConfig, PipelineRun, PipelineStatus
 
@@ -10,16 +10,16 @@ class PipelineContext:
     pipeline_code: str
     pipeline_config: PipelineConfig
     run: PipelineRun
-    parameters: Dict[str, Any] = field(default_factory=dict)
-    territory_codes: List[str] = field(default_factory=list)
-    reference_period: Optional[str] = None
-    bronze_snapshot_id: Optional[int] = None
-    bronze_object_key: Optional[str] = None
-    bronze_checksum: Optional[str] = None
-    silver_version: Optional[str] = None
-    silver_object_key: Optional[str] = None
-    gold_version: Optional[str] = None
-    gold_object_key: Optional[str] = None
+    parameters: dict[str, Any] = field(default_factory=dict)
+    territory_codes: list[str] = field(default_factory=list)
+    reference_period: str | None = None
+    bronze_snapshot_id: int | None = None
+    bronze_object_key: str | None = None
+    bronze_checksum: str | None = None
+    silver_version: str | None = None
+    silver_object_key: str | None = None
+    gold_version: str | None = None
+    gold_object_key: str | None = None
     records_received: int = 0
     records_processed: int = 0
     records_inserted: int = 0
@@ -27,11 +27,11 @@ class PipelineContext:
     records_ignored: int = 0
     records_invalid: int = 0
     bytes_downloaded: int = 0
-    errors: List[Dict[str, Any]] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
     started_at: datetime = field(default_factory=datetime.utcnow)
 
-    def add_error(self, task: str, message: str, details: Dict[str, Any] = None):
+    def add_error(self, task: str, message: str, details: dict[str, Any] = None):
         self.errors.append({
             "task": task,
             "message": message,
@@ -47,7 +47,7 @@ class PipelineContext:
         if status in (PipelineStatus.SUCCESS, PipelineStatus.PARTIAL_SUCCESS, PipelineStatus.FAILED, PipelineStatus.CANCELLED):
             self.run.finished_at = datetime.utcnow()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "pipeline_code": self.pipeline_code,
             "run_id": self.run.id,

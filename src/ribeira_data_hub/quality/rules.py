@@ -1,27 +1,28 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
-from .validators import validate_territory_code, validate_period, validate_numeric_value, validate_indicator_code
+from .validators import validate_indicator_code, validate_numeric_value, validate_period, validate_territory_code
 
 
 @dataclass
 class QualityRule:
     name: str
     description: str
-    validator: Callable[[Any], Tuple[bool, Optional[str]]]
+    validator: Callable[[Any], tuple[bool, str | None]]
     severity: str = "error"
-    applies_to: List[str] = field(default_factory=list)
+    applies_to: list[str] = field(default_factory=list)
 
 
 @dataclass
 class QualityRuleSet:
     name: str
-    rules: List[QualityRule] = field(default_factory=list)
+    rules: list[QualityRule] = field(default_factory=list)
 
     def add_rule(self, rule: QualityRule):
         self.rules.append(rule)
 
-    def validate(self, data: Dict[str, Any]) -> List[str]:
+    def validate(self, data: dict[str, Any]) -> list[str]:
         errors = []
         for rule in self.rules:
             if not rule.applies_to or any(field in data for field in rule.applies_to):

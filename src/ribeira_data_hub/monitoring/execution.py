@@ -1,18 +1,15 @@
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
 
 from ..core.database import SessionLocal
-from ..pipelines.schemas import PipelineRun, PipelineTaskRun, PipelineStatus
 
 
 async def get_execution_history(
-    pipeline_code: Optional[str] = None,
+    pipeline_code: str | None = None,
     limit: int = 20,
     offset: int = 0,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     async with SessionLocal() as session:
         query = """
             SELECT id, pipeline_code, prefect_run_id, status, started_at, finished_at,
@@ -34,7 +31,7 @@ async def get_execution_history(
         return [dict(row._mapping) for row in result]
 
 
-async def get_pipeline_run_details(run_id: int) -> Optional[Dict[str, Any]]:
+async def get_pipeline_run_details(run_id: int) -> dict[str, Any] | None:
     async with SessionLocal() as session:
         run_result = await session.execute(
             text("SELECT * FROM ops.pipeline_runs WHERE id = :id"),
@@ -56,7 +53,7 @@ async def get_pipeline_run_details(run_id: int) -> Optional[Dict[str, Any]]:
         }
 
 
-async def get_pipeline_run_status(run_id: int) -> Optional[Dict[str, Any]]:
+async def get_pipeline_run_status(run_id: int) -> dict[str, Any] | None:
     async with SessionLocal() as session:
         result = await session.execute(
             text("SELECT id, pipeline_code, status, started_at, finished_at, error_details FROM ops.pipeline_runs WHERE id = :id"),
@@ -68,7 +65,7 @@ async def get_pipeline_run_status(run_id: int) -> Optional[Dict[str, Any]]:
         return dict(row._mapping)
 
 
-async def get_recent_failures(limit: int = 10) -> List[Dict[str, Any]]:
+async def get_recent_failures(limit: int = 10) -> list[dict[str, Any]]:
     async with SessionLocal() as session:
         result = await session.execute(
             text("""
@@ -83,7 +80,7 @@ async def get_recent_failures(limit: int = 10) -> List[Dict[str, Any]]:
         return [dict(row._mapping) for row in result]
 
 
-async def get_concurrency_status() -> Dict[str, Any]:
+async def get_concurrency_status() -> dict[str, Any]:
     async with SessionLocal() as session:
         result = await session.execute(
             text("""

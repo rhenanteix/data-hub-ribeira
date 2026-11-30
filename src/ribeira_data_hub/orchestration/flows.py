@@ -1,15 +1,14 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from prefect import flow, get_run_logger
 from prefect.task_runners import SequentialTaskRunner
 
 from ..pipelines.bronze import bronze_pipeline
-from ..pipelines.silver import silver_pipeline
 from ..pipelines.gold import gold_pipeline
 from ..pipelines.registry import get_pipeline_registry
 from ..pipelines.schemas import PipelineStatus
-from ..core.config import settings
+from ..pipelines.silver import silver_pipeline
 
 
 @flow(
@@ -19,9 +18,9 @@ from ..core.config import settings
     log_prints=True,
 )
 async def ibge_localities_flow(
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
 ):
     logger = get_run_logger()
     prefect_run_id = str(datetime.utcnow().timestamp())
@@ -65,9 +64,9 @@ async def ibge_localities_flow(
     log_prints=True,
 )
 async def ibge_demography_flow(
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
 ):
     logger = get_run_logger()
     prefect_run_id = str(datetime.utcnow().timestamp())
@@ -111,9 +110,9 @@ async def ibge_demography_flow(
     log_prints=True,
 )
 async def ibge_economy_flow(
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
 ):
     logger = get_run_logger()
     prefect_run_id = str(datetime.utcnow().timestamp())
@@ -157,9 +156,9 @@ async def ibge_economy_flow(
     log_prints=True,
 )
 async def cadastur_ingestion_flow(
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
 ):
     logger = get_run_logger()
     prefect_run_id = str(datetime.utcnow().timestamp())
@@ -203,10 +202,10 @@ async def cadastur_ingestion_flow(
     log_prints=True,
 )
 async def gold_consolidation_flow(
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
-    trigger_pipelines: Optional[List[str]] = None,
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
+    trigger_pipelines: list[str] | None = None,
 ):
     logger = get_run_logger()
     prefect_run_id = str(datetime.utcnow().timestamp())
@@ -240,11 +239,11 @@ async def gold_consolidation_flow(
     log_prints=True,
 )
 async def freshness_check_flow(
-    territory_codes: Optional[List[str]] = None,
-    parameters: Optional[Dict[str, Any]] = None,
+    territory_codes: list[str] | None = None,
+    parameters: dict[str, Any] | None = None,
 ):
     logger = get_run_logger()
-    prefect_run_id = str(datetime.utcnow().timestamp())
+    str(datetime.utcnow().timestamp())
 
     logger.info("Starting freshness-check-flow")
 
@@ -267,7 +266,7 @@ async def freshness_check_flow(
 async def historical_backfill_flow(
     source: str,
     indicator: str,
-    municipalities: List[str],
+    municipalities: list[str],
     start_period: str,
     end_period: str,
     batch_size: int = 5,
@@ -339,6 +338,7 @@ async def snapshot_reprocessing_flow(
     logger.info(f"Starting snapshot-reprocessing-flow for snapshot {snapshot_id}, dry_run={dry_run}")
 
     from sqlalchemy import text
+
     from ..core.database import SessionLocal
 
     async with SessionLocal() as session:
@@ -352,7 +352,7 @@ async def snapshot_reprocessing_flow(
             raise ValueError(f"Snapshot not found: {snapshot_id}")
 
         pipeline_code = snapshot.content.get("pipeline") if isinstance(snapshot.content, dict) else None
-        dataset = snapshot.content.get("dataset") if isinstance(snapshot.content, dict) else None
+        snapshot.content.get("dataset") if isinstance(snapshot.content, dict) else None
 
         if not pipeline_code:
             raise ValueError(f"Snapshot {snapshot_id} missing pipeline information")

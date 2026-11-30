@@ -1,12 +1,10 @@
 from datetime import datetime
-from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.database import SessionLocal
-
 
 AVAILABLE_INDICATORS = [
     "population_estimate",
@@ -30,11 +28,11 @@ AVAILABLE_INDICATORS = [
 
 
 async def compare_municipalities(
-    municipality_codes: List[str],
-    indicators: Optional[List[str]] = None,
-    period: Optional[str] = None,
+    municipality_codes: list[str],
+    indicators: list[str] | None = None,
+    period: str | None = None,
     period_policy: str = "latest_common",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     if len(municipality_codes) < 2:
         return {
             "error": "At least 2 municipalities required for comparison",
@@ -87,9 +85,9 @@ async def compare_municipalities(
 
 async def _find_latest_common_period(
     session: AsyncSession,
-    municipality_codes: List[str],
-    indicators: List[str],
-) -> Optional[str]:
+    municipality_codes: list[str],
+    indicators: list[str],
+) -> str | None:
     placeholders = ",".join([f":code{i}" for i in range(len(municipality_codes))])
     params = {f"code{i}": code for i, code in enumerate(municipality_codes)}
 
@@ -117,10 +115,10 @@ async def _find_latest_common_period(
 
 async def _get_indicator_for_comparison(
     session: AsyncSession,
-    municipality_codes: List[str],
+    municipality_codes: list[str],
     indicator: str,
     period: str,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     placeholders = ",".join([f":code{i}" for i in range(len(municipality_codes))])
     params = {f"code{i}": code for i, code in enumerate(municipality_codes)}
     params["indicator"] = indicator
@@ -139,8 +137,8 @@ async def _get_indicator_for_comparison(
 
 async def _get_territory_metadata(
     session: AsyncSession,
-    municipality_codes: List[str],
-) -> List[Dict[str, Any]]:
+    municipality_codes: list[str],
+) -> list[dict[str, Any]]:
     placeholders = ",".join([f":code{i}" for i in range(len(municipality_codes))])
     params = {f"code{i}": code for i, code in enumerate(municipality_codes)}
 
@@ -150,8 +148,8 @@ async def _get_territory_metadata(
 
 
 async def get_comparison_metadata(
-    municipality_codes: List[str],
-) -> Dict[str, Any]:
+    municipality_codes: list[str],
+) -> dict[str, Any]:
     async with SessionLocal() as session:
         metadata = await _get_territory_metadata(session, municipality_codes)
         return {

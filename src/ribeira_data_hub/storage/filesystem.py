@@ -1,18 +1,18 @@
+import contextlib
 import mimetypes
-import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO, Optional
+from typing import BinaryIO
 
 import aiofiles
 
-from .base import StorageBackend, StorageObject
-from .checksum import calculate_sha256, calculate_sha256_stream, verify_checksum
 from ..core.config import settings
+from .base import StorageBackend, StorageObject
+from .checksum import calculate_sha256, verify_checksum
 
 
 class LocalFilesystemStorageBackend(StorageBackend):
-    def __init__(self, base_path: Optional[str] = None):
+    def __init__(self, base_path: str | None = None):
         self.base_path = Path(base_path or settings.storage_local_path)
         self.base_path.mkdir(parents=True, exist_ok=True)
 
@@ -32,7 +32,7 @@ class LocalFilesystemStorageBackend(StorageBackend):
         key: str,
         data: bytes,
         content_type: str = "application/octet-stream",
-        metadata: Optional[dict] = None,
+        metadata: dict | None = None,
     ) -> StorageObject:
         checksum = calculate_sha256(data)
         if content_type == "application/octet-stream":
@@ -80,7 +80,7 @@ class LocalFilesystemStorageBackend(StorageBackend):
             raise FileNotFoundError(f"Object not found: {bucket}/{key}")
         return open(object_path, "rb")
 
-    async def head_object(self, bucket: str, key: str) -> Optional[StorageObject]:
+    async def head_object(self, bucket: str, key: str) -> StorageObject | None:
         object_path = self._get_object_path(bucket, key)
         meta_path = self._get_metadata_path(bucket, key)
 
@@ -92,7 +92,7 @@ class LocalFilesystemStorageBackend(StorageBackend):
         checksum = ""
         content_type = self._guess_content_type(key)
         if meta_path.exists():
-            async with aiofiles.open(meta_path, "r") as f:
+            async with aiofiles.open(meta_path) as f:
                 meta = json.loads(await f.read())
                 checksum = meta.get("checksum", "")
                 content_type = meta.get("content_type", content_type)
@@ -124,10 +124,8 @@ class LocalFilesystemStorageBackend(StorageBackend):
         if meta_path.exists():
             meta_path.unlink()
 
-        try:
+        with contextlib.suppress(OSError):
             object_path.parent.rmdir()
-        except OSError:
-            pass
 
         return True
 
@@ -140,7 +138,7 @@ class LocalFilesystemStorageBackend(StorageBackend):
 
         import json
         if meta_path.exists():
-            async with aiofiles.open(meta_path, "r") as f:
+            async with aiofiles.open(meta_path) as f:
                 meta = json.loads(await f.read())
                 stored_checksum = meta.get("checksum", "")
                 if stored_checksum:

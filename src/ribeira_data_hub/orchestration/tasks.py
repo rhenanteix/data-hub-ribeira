@@ -1,19 +1,19 @@
+from typing import Any
+
 from prefect import task
-from typing import Any, Dict, List, Optional
 
 from ..pipelines.bronze import bronze_pipeline
-from ..pipelines.silver import silver_pipeline
 from ..pipelines.gold import gold_pipeline
-from ..pipelines.schemas import PipelineStatus
+from ..pipelines.silver import silver_pipeline
 
 
 @task(name="collect-bronze", retries=2, retry_delay_seconds=60, timeout_seconds=3600)
 async def collect_bronze_task(
     pipeline_code: str,
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     context = await bronze_pipeline.execute(
         pipeline_code=pipeline_code,
         territory_codes=territory_codes,
@@ -33,11 +33,11 @@ async def collect_bronze_task(
 @task(name="transform-silver", retries=2, retry_delay_seconds=60, timeout_seconds=3600)
 async def transform_silver_task(
     pipeline_code: str,
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
-    bronze_snapshot_id: Optional[int] = None,
-) -> Dict[str, Any]:
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
+    bronze_snapshot_id: int | None = None,
+) -> dict[str, Any]:
     context = await silver_pipeline.execute(
         pipeline_code=pipeline_code,
         territory_codes=territory_codes,
@@ -56,10 +56,10 @@ async def transform_silver_task(
 
 @task(name="consolidate-gold", retries=1, retry_delay_seconds=60, timeout_seconds=1800)
 async def consolidate_gold_task(
-    territory_codes: Optional[List[str]] = None,
-    reference_period: Optional[str] = None,
-    parameters: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     context = await gold_pipeline.execute(
         pipeline_code="gold-consolidation",
         territory_codes=territory_codes,
@@ -76,8 +76,8 @@ async def consolidate_gold_task(
 
 @task(name="check-freshness", retries=1, retry_delay_seconds=30, timeout_seconds=900)
 async def check_freshness_task(
-    territory_codes: Optional[List[str]] = None,
-) -> Dict[str, Any]:
+    territory_codes: list[str] | None = None,
+) -> dict[str, Any]:
     from ..monitoring.freshness import check_all_freshness
     results = await check_all_freshness(territory_codes or ["3542602", "3514809"])
     return {
@@ -90,11 +90,11 @@ async def check_freshness_task(
 async def backfill_historical_task(
     source: str,
     indicator: str,
-    municipalities: List[str],
+    municipalities: list[str],
     start_period: str,
     end_period: str,
     batch_size: int = 5,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     from ..orchestration.flows import historical_backfill_flow
     return await historical_backfill_flow(
         source=source,
@@ -111,7 +111,7 @@ async def reprocess_snapshot_task(
     snapshot_id: int,
     dry_run: bool = False,
     force: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     from ..orchestration.flows import snapshot_reprocessing_flow
     return await snapshot_reprocessing_flow(
         snapshot_id=snapshot_id,

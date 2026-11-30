@@ -1,25 +1,22 @@
-import asyncio
 import hashlib
-import json
 from datetime import datetime
-from typing import Any, Dict, List, Optional
-from uuid import uuid4
+from typing import Any
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .schemas import PipelineConfig, PipelineRun as PipelineRunSchema, PipelineStatus, PipelineRetryPolicy
-from .context import PipelineContext
-from .exceptions import (
-    PipelineError,
-    PipelineExecutionError,
-    ConcurrencyLockError,
-    PipelineValidationError,
-)
-from .registry import get_pipeline_registry
-from .models import PipelineRun, PipelineTaskRun, PipelineCheckpoint
 from ..core.database import SessionLocal
 from ..storage.service import get_storage_service
+from .context import PipelineContext
+from .exceptions import (
+    ConcurrencyLockError,
+    PipelineError,
+    PipelineExecutionError,
+)
+from .models import PipelineRun, PipelineTaskRun
+from .registry import get_pipeline_registry
+from .schemas import PipelineRun as PipelineRunSchema
+from .schemas import PipelineStatus
 
 
 class PipelineExecutor:
@@ -48,7 +45,7 @@ class PipelineExecutor:
         )
 
     def _generate_run_identity(
-        self, pipeline_code: str, territory_codes: List[str], reference_period: Optional[str], dataset: Optional[str] = None, layer: Optional[str] = None
+        self, pipeline_code: str, territory_codes: list[str], reference_period: str | None, dataset: str | None = None, layer: str | None = None
     ) -> str:
         parts = [pipeline_code]
         if layer:
@@ -65,12 +62,12 @@ class PipelineExecutor:
     async def execute(
         self,
         pipeline_code: str,
-        territory_codes: Optional[List[str]] = None,
-        reference_period: Optional[str] = None,
-        parameters: Optional[Dict[str, Any]] = None,
-        dataset: Optional[str] = None,
-        prefect_run_id: Optional[str] = None,
-        layer: Optional[str] = None,
+        territory_codes: list[str] | None = None,
+        reference_period: str | None = None,
+        parameters: dict[str, Any] | None = None,
+        dataset: str | None = None,
+        prefect_run_id: str | None = None,
+        layer: str | None = None,
     ) -> PipelineRun:
         print(f"DEBUG executor: execute() called with pipeline_code={pipeline_code}, layer={layer}")
         config = self.registry.get_enabled(pipeline_code)
@@ -150,9 +147,9 @@ class PipelineExecutor:
                     gold_version=parameters.get('gold_version') if parameters else None,
                 )
 
-                print(f"DEBUG executor: Calling _execute_pipeline")
+                print("DEBUG executor: Calling _execute_pipeline")
                 await self._execute_pipeline(context, session)
-                print(f"DEBUG executor: _execute_pipeline completed")
+                print("DEBUG executor: _execute_pipeline completed")
 
                 # Update SQLAlchemy model from context before commit
                 run.records_received = context.records_received
@@ -182,6 +179,7 @@ class PipelineExecutor:
                 run_schema.records_invalid = run.records_invalid
                 run_schema.bytes_downloaded = run.bytes_downloaded
                 run_schema.error_details = run.error_details
+                run_schema.bronze_snapshot_id = context.bronze_snapshot_id
                 return run_schema
             except Exception as e:
                 await session.rollback()
@@ -221,9 +219,9 @@ class PipelineExecutor:
         status: PipelineStatus,
         records_processed: int = 0,
         records_output: int = 0,
-        error_details: Optional[Dict[str, Any]] = None,
-        input_checksum: Optional[str] = None,
-        output_checksum: Optional[str] = None,
+        error_details: dict[str, Any] | None = None,
+        input_checksum: str | None = None,
+        output_checksum: str | None = None,
     ):
         task_run.status = status
         task_run.finished_at = datetime.utcnow()
@@ -240,7 +238,7 @@ class PipelineExecutor:
         pipeline_run_id: int,
         task_name: str,
         checkpoint_key: str,
-        checkpoint_data: Dict[str, Any],
+        checkpoint_data: dict[str, Any],
     ):
         from .models import PipelineCheckpoint as SACheckpoint
         checkpoint = SACheckpoint(
@@ -258,8 +256,9 @@ class PipelineExecutor:
         pipeline_code: str,
         task_name: str,
         checkpoint_key: str,
-    ) -> Optional[Dict[str, Any]]:
-        from .models import PipelineCheckpoint as SACheckpoint, PipelineRun as SARun
+    ) -> dict[str, Any] | None:
+        from .models import PipelineCheckpoint as SACheckpoint
+        from .models import PipelineRun as SARun
         result = await session.execute(
             select(SACheckpoint.checkpoint_data)
             .join(SARun)
@@ -275,7 +274,7 @@ class PipelineExecutor:
         return row[0] if row else None
 
 
-_executor: Optional[PipelineExecutor] = None
+_executor: PipelineExecutor | None = None
 
 
 def get_pipeline_executor() -> PipelineExecutor:

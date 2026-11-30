@@ -1,11 +1,11 @@
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional, List
 
-from ..dependencies import get_db
 from ...analytics.comparisons import compare_municipalities, get_comparison_metadata
+from ..dependencies import get_db
 
 router = APIRouter()
 
@@ -17,10 +17,42 @@ class MunicipalityOut(BaseModel):
     level: str
 
 
-@router.get("/municipalities", response_model=List[MunicipalityOut])
+@router.get("/municipalities/compare")
+async def compare_municipalities_endpoint(
+    municipalities: str = Query(..., description="Comma-separated municipality codes"),
+    indicators: str | None = Query(None, description="Comma-separated indicator codes"),
+    period: str | None = Query(None, description="Reference period (YYYY)"),
+    period_policy: str = Query("latest_common", description="Period selection policy"),
+):
+    municipality_codes = municipalities.split(",")
+    indicator_list = indicators.split(",") if indicators else None
+
+    result = await compare_municipalities(
+        municipality_codes=municipality_codes,
+        indicators=indicator_list,
+        period=period,
+        period_policy=period_policy,
+    )
+
+    if "error" in result:
+        raise HTTPException(400, result["error"])
+
+    return result
+
+
+@router.get("/municipalities/compare/metadata")
+async def compare_metadata(
+    municipalities: str = Query(..., description="Comma-separated municipality codes"),
+):
+    municipality_codes = municipalities.split(",")
+    result = await get_comparison_metadata(municipality_codes)
+    return result
+
+
+@router.get("/municipalities", response_model=list[MunicipalityOut])
 async def list_municipalities(
-    uf: Optional[str] = None,
-    name: Optional[str] = None,
+    uf: str | None = None,
+    name: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     q = "SELECT code, name, uf, level FROM silver.territories WHERE 1=1"
@@ -50,8 +82,8 @@ async def get_municipality(code: str, db: AsyncSession = Depends(get_db)):
 @router.get("/municipalities/{code}/indicators")
 async def municipality_indicators(
     code: str,
-    indicator: Optional[str] = None,
-    period: Optional[str] = None,
+    indicator: str | None = None,
+    period: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     q = """SELECT o.*, i.code as indicator_code FROM silver.observations o
@@ -67,35 +99,3 @@ async def municipality_indicators(
     q += " ORDER BY o.reference_period"
     res = await db.execute(text(q), params)
     return [dict(r._mapping) for r in res]
-
-
-@router.get("/municipalities/compare")
-async def compare_municipalities_endpoint(
-    municipalities: str = Query(..., description="Comma-separated municipality codes"),
-    indicators: Optional[str] = Query(None, description="Comma-separated indicator codes"),
-    period: Optional[str] = Query(None, description="Reference period (YYYY)"),
-    period_policy: str = Query("latest_common", description="Period selection policy"),
-):
-    municipality_codes = municipalities.split(",")
-    indicator_list = indicators.split(",") if indicators else None
-
-    result = await compare_municipalities(
-        municipality_codes=municipality_codes,
-        indicators=indicator_list,
-        period=period,
-        period_policy=period_policy,
-    )
-
-    if "error" in result:
-        raise HTTPException(400, result["error"])
-
-    return result
-
-
-@router.get("/municipalities/compare/metadata")
-async def compare_metadata(
-    municipalities: str = Query(..., description="Comma-separated municipality codes"),
-):
-    municipality_codes = municipalities.split(",")
-    result = await get_comparison_metadata(municipality_codes)
-    return result
