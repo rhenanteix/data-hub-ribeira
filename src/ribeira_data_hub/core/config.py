@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Ribeira Data Hub"
     app_env: str = "development"
-    app_version: str = "0.1.0"
+    app_version: str = "0.2.0"
     database_url: str = "postgresql+psycopg://rdh:rdh@localhost:5432/rdh"
     postgres_db: str = "rdh"
     postgres_user: str = "rdh"

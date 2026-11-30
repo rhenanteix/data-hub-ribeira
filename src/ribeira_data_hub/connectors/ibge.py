@@ -1,5 +1,6 @@
 from ..core.config import settings
 from .http_client import build_client, get_json
+from .registry.registry import register
 
 
 class IBGEConnector:
@@ -37,3 +38,65 @@ class IBGEConnector:
         async with build_client() as c:
             data, r = await get_json(c, url, params=params)
         return data, url, params
+
+
+class IBGELocalidadesConnector:
+    id = "ibge_localidades"
+    name = "IBGE Localidades"
+    source = "IBGE"
+    kind = "api"
+
+    def __init__(self):
+        self._c = None
+
+    async def health(self):
+        return True
+
+    async def discover_metadata(self):
+        from .ibge import IBGEConnector
+
+        c = IBGEConnector()
+        data, url, _ = await c.municipalities_by_state(35)
+        return {"count": len(data), "url": url}
+
+    async def collect(self, **kwargs):
+        from .ibge import IBGEConnector
+
+        c = IBGEConnector()
+        state = kwargs.get("state", 35)
+        data, url, _ = await c.municipalities_by_state(state)
+        return data
+
+
+class IBGEAgregadosConnector:
+    id = "ibge_agregados"
+    name = "IBGE Agregados"
+    source = "IBGE"
+    kind = "api"
+
+    async def health(self):
+        return True
+
+    async def discover_metadata(self):
+        from .ibge import IBGEConnector
+
+        c = IBGEConnector()
+        data, url, _ = await c.aggregates_metadata()
+        return {"url": url}
+
+    async def collect(self, **kwargs):
+        from .ibge import IBGEConnector
+
+        c = IBGEConnector()
+        period = kwargs.get("period", "latest")
+        codes = kwargs.get("municipalities", [])
+        if period == "latest":
+            periods, _, _ = await c.aggregates_periods()
+            period = str(periods[-1]) if isinstance(periods, list) else period
+        data, url, params = await c.aggregates_values(period, codes)
+        return data
+
+
+
+register(IBGELocalidadesConnector())
+register(IBGEAgregadosConnector())
