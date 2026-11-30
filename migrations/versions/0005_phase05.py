@@ -157,7 +157,7 @@ def upgrade():
         id BIGSERIAL PRIMARY KEY,
         event_type VARCHAR(100) NOT NULL,
         event_category VARCHAR(50) NOT NULL,
-        actor_type VARCHAR(30) CHECK (actor_type IN ('user', 'api_key', 'system', 'service')),
+        actor_type VARCHAR(30) CHECK (actor_type IN ('user', 'api_key', 'system', 'service', 'anonymous')),
         actor_id VARCHAR(100),
         actor_name VARCHAR(300),
         resource_type VARCHAR(100),

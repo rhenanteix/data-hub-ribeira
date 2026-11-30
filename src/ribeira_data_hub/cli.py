@@ -889,6 +889,310 @@ integration_app = typer.Typer()
 app.add_typer(integration_app, name="integration")
 
 
+catalog_app = typer.Typer()
+app.add_typer(catalog_app, name="catalog")
+
+
+@catalog_app.command("discover")
+def catalog_discover(
+    source: str | None = typer.Option(None, "--source", help="Filter by source (IBGE, INEP, CAGED, RAIS, SICONFI, INMET, TURISMO)"),
+    persist: bool = typer.Option(False, "--persist", help="Persist discovered datasets to catalog"),
+):
+    async def run():
+        from .catalog.discovery import discovery_engine, dataset_registry
+
+        typer.echo(f"Discovering datasets from {source or 'all sources'}...")
+        result = await discovery_engine.discover_all(source)
+
+        typer.echo(f"Found {len(result['datasets'])} datasets and {len(result['resources'])} resources")
+        if result["errors"]:
+            typer.echo(f"Errors: {len(result['errors'])}")
+            for err in result["errors"]:
+                typer.echo(f"  {err}")
+
+        if persist:
+            stats = await discovery_engine.persist_discovery(result)
+            typer.echo(f"Persisted: {stats}")
+
+    asyncio.run(run())
+
+
+@catalog_app.command("datasets")
+def catalog_datasets(
+    connector: str | None = typer.Option(None, "--connector"),
+    category: str | None = typer.Option(None, "--category"),
+    limit: int = typer.Option(50, "--limit"),
+):
+    async def run():
+        from .catalog.discovery import dataset_registry
+
+        datasets = await dataset_registry.list_datasets(connector_id=connector, category=category, limit=limit)
+        for d in datasets:
+            typer.echo(f"{d['id']} | {d['external_id']} | {d['name']} | {d['category']}/{d['subcategory']} | {d['format']} | Periods: {len(d.get('available_periods', []))}")
+
+    asyncio.run(run())
+
+
+@catalog_app.command("search")
+def catalog_search(
+    query: str = typer.Option(..., "--query"),
+    limit: int = typer.Option(20, "--limit"),
+):
+    async def run():
+        from .catalog.discovery import dataset_registry
+
+        datasets = await dataset_registry.search_datasets(query, limit)
+        for d in datasets:
+            typer.echo(f"{d['id']} | {d['external_id']} | {d['name']} | {d['category']}/{d['subcategory']}")
+
+    asyncio.run(run())
+
+
+@catalog_app.command("ingest-domain")
+def catalog_ingest_domain(
+    domain: str = typer.Option(..., "--domain", help="Domain: education, employment, labor, finance, weather, tourism"),
+    year: int | None = typer.Option(None, "--year"),
+    municipalities: str = typer.Option("3542602,3514809", "--municipalities"),
+):
+    async def run():
+        from .connectors.registry.registry import get
+
+        domain_connectors = {
+            "education": "inep_education",
+            "employment": "caged_employment",
+            "labor": "rais_labor_market",
+            "finance": "siconfi_public_finance",
+            "weather": "inmet_weather",
+            "tourism": "turismo_tourism",
+        }
+
+        connector_id = domain_connectors.get(domain)
+        if not connector_id:
+            typer.echo(f"Unknown domain: {domain}")
+            raise typer.Exit(1)
+
+        connector = get(connector_id)
+        if not connector:
+            typer.echo(f"Connector not found: {connector_id}")
+            raise typer.Exit(1)
+
+        muni_codes = municipalities.split(",")
+        typer.echo(f"Ingesting {domain} data for {len(muni_codes)} municipalities...")
+
+        datasets = await connector.discover_datasets()
+        for ds in datasets:
+            typer.echo(f"  Dataset: {ds['external_id']} - {ds['name']}")
+            resources = await connector.discover_resources(ds["external_id"])
+            for res in resources:
+                if year and str(year) not in res.get("name", ""):
+                    continue
+                typer.echo(f"    Resource: {res['name']} ({res['format']})")
+                file_info = await connector.download_resource(res, f"/tmp/{domain}_{res['resource_id']}")
+                if file_info.get("success"):
+                    parsed = await connector.parse_resource(file_info["file_path"], res)
+                    typer.echo(f"      Parsed {len(parsed)} records")
+                    transformed = await connector.transform_data(parsed, ds)
+                    typer.echo(f"      Transformed {len(transformed)} records")
+                    validated, errors = await connector.validate_data(transformed, ds)
+                    if validated:
+                        result = await connector.publish_data(transformed, ds)
+                        typer.echo(f"      Published: {result}")
+                    else:
+                        typer.echo(f"      Validation errors: {len(errors)}")
+
+    asyncio.run(run())
+
+
+@catalog_app.command("process")
+def catalog_process(
+    resource_id: int = typer.Option(..., "--resource-id"),
+    dataset_id: int = typer.Option(..., "--dataset-id"),
+    resume: bool = typer.Option(True, "--resume/--no-resume"),
+):
+    async def run():
+        from .catalog.processor import large_dataset_processor
+        from .catalog.discovery import dataset_registry
+
+        resource = await dataset_registry.get_resources(dataset_id)
+        res = next((r for r in resource if r["id"] == resource_id), None)
+        if not res:
+            typer.echo(f"Resource {resource_id} not found in dataset {dataset_id}")
+            raise typer.Exit(1)
+
+        typer.echo(f"Processing resource {resource_id} from dataset {dataset_id}...")
+        result = await large_dataset_processor.process_resource(
+            resource_id=resource_id,
+            dataset_id=dataset_id,
+            download_url=res["download_url"],
+            format=res["format"],
+            compression=res.get("compression", "none"),
+            resume_from_checkpoint=resume
+        )
+
+        typer.echo(f"Result: {result.success}")
+        typer.echo(f"  Rows processed: {result.rows_processed}")
+        typer.echo(f"  Rows failed: {result.rows_failed}")
+        typer.echo(f"  Bytes processed: {result.bytes_processed}")
+        typer.echo(f"  Checksum: {result.checksum}")
+        typer.echo(f"  Output: {result.output_path}")
+        if result.error:
+            typer.echo(f"  Error: {result.error}")
+
+    asyncio.run(run())
+
+
+territory_app = typer.Typer()
+app.add_typer(territory_app, name="territory")
+
+
+@territory_app.command("resolve")
+def territory_resolve(
+    value: str = typer.Option(..., "--value"),
+    type: str = typer.Option("auto", "--type", help="ibge7, ibge6, name, uf, coordinate, siafi, siconfi, rais, caged, inep, turismo"),
+):
+    async def run():
+        from .territory.resolver import territory_resolver
+
+        result = await territory_resolver.resolve(value, type)
+        typer.echo(f"Input: {result.input_value} ({result.input_type})")
+        typer.echo(f"Resolved: {result.resolved_code} | {result.resolved_name} | {result.resolved_uf}")
+        typer.echo(f"Type: {result.resolution_type} | Confidence: {result.confidence}")
+        if result.alternatives:
+            typer.echo("Alternatives:")
+            for alt in result.alternatives:
+                typer.echo(f"  {alt['code']} | {alt['name']} | {alt['uf']}")
+
+    asyncio.run(run())
+
+
+@territory_app.command("bulk-resolve")
+def territory_bulk_resolve(
+    values: str = typer.Option(..., "--values", help="Comma-separated values"),
+    type: str = typer.Option("auto", "--type"),
+):
+    async def run():
+        from .territory.resolver import territory_resolver
+
+        vals = [(v.strip(), type) for v in values.split(",")]
+        results = await territory_resolver.bulk_resolve(vals)
+
+        for r in results:
+            status = "OK" if r.resolved_code else "FAILED"
+            typer.echo(f"{status} | {r.input_value} -> {r.resolved_code or 'N/A'} ({r.resolution_type}, {r.confidence})")
+
+    asyncio.run(run())
+
+
+@territory_app.command("populate")
+def territory_populate():
+    async def run():
+        from .territory.resolver import territory_resolver
+
+        typer.echo("Populating territory codes from IBGE...")
+        await territory_resolver.populate_from_ibge()
+        typer.echo("Done")
+
+    asyncio.run(run())
+
+
+doctor_app = typer.Typer()
+app.add_typer(doctor_app, name="doctor")
+
+
+@doctor_app.command("check")
+def doctor_check():
+    async def run():
+        from .connectors.registry.registry import health_check_all, all_connectors
+
+        typer.echo("Checking connector health...")
+        results = await health_check_all()
+
+        for cid, healthy in results.items():
+            status = "HEALTHY" if healthy else "UNHEALTHY"
+            typer.echo(f"  {cid}: {status}")
+
+        total = len(results)
+        healthy_count = sum(1 for h in results.values() if h)
+        typer.echo(f"\nTotal: {total}, Healthy: {healthy_count}, Unhealthy: {total - healthy_count}")
+
+    asyncio.run(run())
+
+
+@doctor_app.command("coverage")
+def doctor_coverage(
+    domain: str | None = typer.Option(None, "--domain"),
+    year: int | None = typer.Option(None, "--year"),
+):
+    async def run():
+        from sqlalchemy import text
+        from .core.database import SessionLocal
+
+        domain_tables = {
+            "education": "domain.education_inep",
+            "employment": "domain.employment_caged",
+            "labor": "domain.labor_rais",
+            "finance": "domain.finance_siconfi",
+            "weather": "domain.weather_inmet",
+            "tourism": "domain.tourism_turismo",
+        }
+
+        async with SessionLocal() as session:
+            for d, table in domain_tables.items():
+                if domain and d != domain:
+                    continue
+
+                q = f"SELECT COUNT(DISTINCT municipality_code) as muni_count, COUNT(*) as record_count, MIN(year) as min_year, MAX(year) as max_year FROM {table}"
+                params = {}
+                if year:
+                    q += " WHERE year = :year"
+                    params["year"] = year
+
+                res = await session.execute(text(q), params)
+                row = res.first()
+                typer.echo(f"{d}: {row.muni_count} municipalities, {row.record_count} records, years: {row.min_year}-{row.max_year}")
+
+    asyncio.run(run())
+
+
+@doctor_app.command("imports")
+def doctor_imports():
+    async def run():
+        from sqlalchemy import text
+        from .core.database import SessionLocal
+
+        async with SessionLocal() as session:
+            res = await session.execute(text("""
+                SELECT c.connector_id, c.name, COUNT(d.id) as datasets, COUNT(r.id) as resources
+                FROM catalog.connectors c
+                LEFT JOIN catalog.datasets d ON d.connector_id = c.id
+                LEFT JOIN catalog.dataset_resources r ON r.dataset_id = d.id
+                GROUP BY c.connector_id, c.name
+                ORDER BY c.connector_id
+            """))
+            for row in res:
+                typer.echo(f"{row.connector_id} | {row.name} | Datasets: {row.datasets} | Resources: {row.resources}")
+
+    asyncio.run(run())
+
+
+@doctor_app.command("exports")
+def doctor_exports():
+    async def run():
+        from sqlalchemy import text
+        from .core.database import SessionLocal
+
+        async with SessionLocal() as session:
+            res = await session.execute(text("""
+                SELECT e.id, e.name, e.format, e.status, e.row_count, e.file_size_bytes, e.created_at
+                FROM access.exports e
+                ORDER BY e.created_at DESC LIMIT 20
+            """))
+            for row in res:
+                typer.echo(f"{row.id} | {row.name} | {row.format} | {row.status} | {row.row_count} rows | {row.file_size_bytes} bytes | {row.created_at}")
+
+    asyncio.run(run())
+
+
 @integration_app.command("sources")
 def integration_sources(
     limit: int = typer.Option(20, "--limit"),
