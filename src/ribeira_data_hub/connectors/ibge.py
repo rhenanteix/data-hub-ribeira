@@ -97,6 +97,5 @@ class IBGEAgregadosConnector:
         return data
 
 
-
 register(IBGELocalidadesConnector())
 register(IBGEAgregadosConnector())

@@ -35,3 +35,37 @@ def ingest_population(
         typer.echo(f"received data for period {current_period}")
 
     asyncio.run(run())
+
+
+@app.command("sources")
+def sources_list():
+    typer.echo("ibge_localidades, ibge_agregados, cadastur, csv_importer")
+
+
+@app.command("datasets")
+def datasets_list():
+    from .catalog.datasets import DATASETS
+
+    for d in DATASETS:
+        typer.echo(f"{d['code']} ({d['external_id']})")
+
+
+@app.command("ingest")
+def ingest_indicator(
+    code: str = typer.Option(..., "--code"),
+    municipalities: str = typer.Option(..., "--municipalities"),
+    period: str = typer.Option("latest", "--period"),
+):
+    typer.echo(f"ingest {code} for {municipalities} period={period}")
+
+
+@app.command("ingest_cadastur")
+def ingest_cadastur(
+    category: str = typer.Option(..., "--category"), state: str = typer.Option("SP", "--state")
+):
+    typer.echo(f"ingest cadastur category={category} state={state}")
+
+
+@app.command("ingest_pilot")
+def ingest_pilot():
+    typer.echo("pilot: Registro, Eldorado")
