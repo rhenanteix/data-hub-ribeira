@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Ribeira Data Hub"
     app_env: str = "development"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     database_url: str = "postgresql+psycopg://rdh:rdh@localhost:5432/rdh"
     postgres_db: str = "rdh"
     postgres_user: str = "rdh"
@@ -21,6 +21,28 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_page_size: int = 50
     api_max_page_size: int = 200
+
+    # Phase 03: Prefect
+    prefect_api_url: str = "http://localhost:4200/api"
+    prefect_work_pool_name: str = "default"
+    pipeline_timezone: str = "America/Sao_Paulo"
+    pipeline_max_concurrency: int = 1
+    pipeline_default_timeout: int = 3600
+    pipeline_max_retries: int = 2
+    pipeline_max_backfill_periods: int = 10
+
+    # Phase 03: Object Storage
+    storage_backend: str = "s3"
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "ribeira-bronze"
+    s3_access_key_id: str = "minioadmin"
+    s3_secret_access_key: str = "minioadmin"
+    s3_use_ssl: bool = False
+    storage_local_path: str = "/tmp/ribeira-storage"
+
+    # Phase 03: Gold
+    gold_auto_publish: bool = True
 
 
 @lru_cache

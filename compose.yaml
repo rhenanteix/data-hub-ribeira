@@ -12,14 +12,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
   api:
     build: .
     ports:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg://rdh:rdh@db:5432/rdh
+      PREFECT_API_URL: http://host.docker.internal:4200/api
+      STORAGE_BACKEND: filesystem
+      STORAGE_LOCAL_PATH: /tmp/ribeira-storage
     depends_on:
       db:
         condition: service_healthy
+
 volumes:
   pgdata:
