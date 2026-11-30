@@ -13,6 +13,10 @@ PIPELINE_SCHEDULES = {
         cron="0 2 * * 2",
         timezone="America/Sao_Paulo",
     ),
+    "ibge-geospatial": CronSchedule(
+        cron="0 3 * * 0",
+        timezone="America/Sao_Paulo",
+    ),
     "cadastur-ingestion": CronSchedule(
         cron="0 2 * * 3",
         timezone="America/Sao_Paulo",

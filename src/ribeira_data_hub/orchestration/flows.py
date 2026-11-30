@@ -196,6 +196,52 @@ async def cadastur_ingestion_flow(
 
 
 @flow(
+    name="ibge-geospatial-flow",
+    description="Coleta e processamento de geometrias municipais e divisões regionais do IBGE",
+    task_runner=SequentialTaskRunner(),
+    log_prints=True,
+)
+async def ibge_geospatial_flow(
+    territory_codes: list[str] | None = None,
+    reference_period: str | None = None,
+    parameters: dict[str, Any] | None = None,
+):
+    logger = get_run_logger()
+    prefect_run_id = str(datetime.utcnow().timestamp())
+
+    registry = get_pipeline_registry()
+    config = registry.get_enabled("ibge-geospatial")
+
+    territory_codes = territory_codes or config.territory_scope
+
+    logger.info(f"Starting ibge-geospatial-flow for territories: {territory_codes}")
+
+    bronze_context = await bronze_pipeline.execute(
+        pipeline_code="ibge-geospatial",
+        territory_codes=territory_codes,
+        reference_period=reference_period,
+        parameters=parameters,
+        prefect_run_id=prefect_run_id,
+    )
+
+    if bronze_context.run.status in (PipelineStatus.SUCCESS, PipelineStatus.PARTIAL_SUCCESS):
+        silver_context = await silver_pipeline.execute(
+            pipeline_code="ibge-geospatial",
+            territory_codes=territory_codes,
+            reference_period=reference_period,
+            parameters=parameters,
+            prefect_run_id=prefect_run_id,
+        )
+        logger.info(f"Silver transformation completed: {silver_context.run.status}")
+
+    logger.info("ibge-geospatial-flow completed")
+    return {
+        "bronze_run_id": bronze_context.run.id,
+        "status": bronze_context.run.status.value,
+    }
+
+
+@flow(
     name="gold-consolidation-flow",
     description="Publicação de indicadores consolidados após ingestões bem-sucedidas",
     task_runner=SequentialTaskRunner(),
@@ -279,6 +325,7 @@ async def historical_backfill_flow(
     pipeline_map = {
         "ibge": "ibge-demography",
         "ibge_economy": "ibge-economy",
+        "ibge_geospatial": "ibge-geospatial",
         "cadastur": "cadastur-ingestion",
     }
 
@@ -363,7 +410,7 @@ async def snapshot_reprocessing_flow(
                 territory_codes=[],
                 prefect_run_id=prefect_run_id,
             )
-        elif pipeline_code in ("ibge-demography", "ibge-economy"):
+        elif pipeline_code in ("ibge-demography", "ibge-economy", "ibge-geospatial"):
             await silver_pipeline.execute(
                 pipeline_code=pipeline_code,
                 territory_codes=[],

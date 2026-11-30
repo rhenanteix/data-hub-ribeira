@@ -7,6 +7,7 @@ from .flows import (
     historical_backfill_flow,
     ibge_demography_flow,
     ibge_economy_flow,
+    ibge_geospatial_flow,
     ibge_localities_flow,
     snapshot_reprocessing_flow,
 )
@@ -46,6 +47,14 @@ def build_deployments() -> list[Deployment]:
             parameters={"territory_codes": ["3542602", "3514809"]},
             work_pool_name="default",
             tags=["cadastur", "tourism", "scheduled"],
+        ),
+        Deployment.build_from_flow(
+            flow=ibge_geospatial_flow,
+            name="ibge-geospatial-scheduled",
+            schedule=PIPELINE_SCHEDULES.get("ibge-geospatial"),
+            parameters={"territory_codes": ["3542602", "3514809"]},
+            work_pool_name="default",
+            tags=["ibge", "geospatial", "scheduled"],
         ),
         Deployment.build_from_flow(
             flow=gold_consolidation_flow,

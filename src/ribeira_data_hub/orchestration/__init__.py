@@ -1,4 +1,3 @@
-from .deployments import build_deployments, register_all_deployments
 from .flows import (
     cadastur_ingestion_flow,
     freshness_check_flow,
@@ -6,6 +5,7 @@ from .flows import (
     historical_backfill_flow,
     ibge_demography_flow,
     ibge_economy_flow,
+    ibge_geospatial_flow,
     ibge_localities_flow,
     snapshot_reprocessing_flow,
 )
@@ -24,6 +24,7 @@ __all__ = [
     "ibge_localities_flow",
     "ibge_demography_flow",
     "ibge_economy_flow",
+    "ibge_geospatial_flow",
     "cadastur_ingestion_flow",
     "gold_consolidation_flow",
     "freshness_check_flow",
@@ -35,8 +36,6 @@ __all__ = [
     "check_freshness_task",
     "backfill_historical_task",
     "reprocess_snapshot_task",
-    "register_all_deployments",
-    "build_deployments",
     "PIPELINE_SCHEDULES",
     "OrchestrationSettings",
     "get_orchestration_settings",

@@ -34,6 +34,37 @@ O **Ribeira Data Hub** é uma plataforma de engenharia de dados projetada para a
 
 ---
 
+## 📊 Status do Projeto
+
+> Relatório consolidado do estado de implementação. Detalhes completos em [`STATUS.md`](STATUS.md).
+
+| Item | Valor |
+|------|-------|
+| **Versão (código)** | 0.3.0 |
+| **Versão (pyproject)** | 0.5.0 |
+| **Pipelines implementados** | 11 (5 Bronze + 5 Silver + 1 Gold) |
+| **Fluxos Prefect** | 9 |
+| **Datasets no catálogo** | 19 |
+| **Migrações Alembic** | 5 |
+| **Routers da API** | 7 |
+| **Municípios-piloto** | Registro (3542602), Eldorado (3514809) |
+| **Status** | MVP funcional — em desenvolvimento |
+
+### Progresso por Fase
+
+| Fase | Item | Status |
+|------|------|--------|
+| Fase 01 | Estrutura base, API FastAPI, PostgreSQL | ✅ Concluído |
+| Fase 02 | Pipelines Bronze/Silver (IBGE + Cadastur) | ✅ Concluído |
+| Fase 03 | Camada Gold, indicadores derivados, espacial | ✅ Concluído |
+| Fase 04 | Dashboard Web (Streamlit/React) | ⏳ Planejado |
+| Fase 05 | API GraphQL | ⏳ Planejado |
+| Fase 06 | ML: previsão de indicadores, detecção de anomalias | ⏳ Planejado |
+| Fase 07 | Expansão para 22 municípios do Vale do Ribeira | ⏳ Planejado |
+| Fase 08 | Integração DataSUS, RAIS, CAGED, INEP | ⏳ Planejado |
+
+---
+
 ## 🚀 Início Rápido
 
 ### Pré-requisitos

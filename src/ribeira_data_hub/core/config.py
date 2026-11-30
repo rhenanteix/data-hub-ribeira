@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Ribeira Data Hub"
     app_env: str = "development"
-    app_version: str = "0.3.0"
+    app_version: str = "0.5.0"
     database_url: str = "postgresql+psycopg://rdh:rdh@localhost:5432/rdh"
     postgres_db: str = "rdh"
     postgres_user: str = "rdh"
@@ -43,6 +43,22 @@ class Settings(BaseSettings):
 
     # Phase 03: Gold
     gold_auto_publish: bool = True
+
+    # Phase 05: Security - JWT
+    jwt_algorithm: str = "RS256"
+    jwt_private_key: str = ""
+    jwt_public_key: str = ""
+    jwt_audience: str = "ribeira-data-hub"
+    jwt_issuer: str = "ribeira-connect"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+
+    # Phase 05: Security - CORS
+    cors_origins: list[str] = ["*"]
+
+    # Phase 05: Security - Rate Limiting
+    default_rate_limit_rpm: int = 60
+    default_rate_limit_rph: int = 1000
 
 
 @lru_cache

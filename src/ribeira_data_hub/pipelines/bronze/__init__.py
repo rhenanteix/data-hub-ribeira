@@ -10,6 +10,7 @@ from ...connectors.ibge import (
     IBGEConnector,
     IBGEDemographyConnector,
     IBGEEconomyConnector,
+    IBGEGeoConnector,
 )
 from ...storage.checksum import calculate_sha256
 from ..context import PipelineContext
@@ -33,6 +34,8 @@ class BronzePipeline(PipelineExecutor):
             await self._collect_ibge_census(context, session)
         elif pipeline_code == "ibge-economy":
             await self._collect_ibge_economy(context, session)
+        elif pipeline_code == "ibge-geospatial":
+            await self._collect_ibge_geospatial(context, session)
         elif pipeline_code == "cadastur-ingestion":
             await self._collect_cadastur(context, session)
         else:
@@ -250,6 +253,53 @@ class BronzePipeline(PipelineExecutor):
         except Exception as e:
             await self.complete_task_run(session, task_run, PipelineStatus.FAILED, error_details={"error": str(e)})
             context.add_error("collect_cadastur", str(e))
+            raise
+
+    async def _collect_ibge_geospatial(self, context: PipelineContext, session):
+        task_run = await self.create_task_run(session, context.run.id, "collect_geospatial")
+        try:
+            connector = IBGEGeoConnector()
+            dataset_codes = context.pipeline_config.datasets
+
+            for dataset_code in dataset_codes:
+                if dataset_code == "municipality_geometries":
+                    data = await connector.fetch_geometries(35, "municipality")
+                    partition = "municipality_geometries"
+                elif dataset_code == "immediate_regions":
+                    data = await connector.fetch_regional_groups(35, "immediate")
+                    partition = "immediate_regions"
+                elif dataset_code == "intermediate_regions":
+                    data = await connector.fetch_regional_groups(35, "intermediate")
+                    partition = "intermediate_regions"
+                elif dataset_code == "microregions":
+                    data = await connector.fetch_regional_groups(35, "micro")
+                    partition = "microregions"
+                elif dataset_code == "mesoregions":
+                    data = await connector.fetch_regional_groups(35, "meso")
+                    partition = "mesoregions"
+                else:
+                    context.add_error("collect_geospatial", f"Unknown geospatial dataset: {dataset_code}")
+                    continue
+
+                context.records_received += len(data.get("features", [])) if isinstance(data, dict) else 1
+                context.bytes_downloaded += len(json.dumps(data, ensure_ascii=False).encode())
+
+                payload = {
+                    "source": "ibge_localidades",
+                    "dataset": dataset_code,
+                    "data": data,
+                    "collected_at": datetime.utcnow().isoformat(),
+                    "parameters": {"state": 35, "level": dataset_code},
+                }
+
+                await self._store_bronze_snapshot(
+                    context, session, payload, "ibge", dataset_code, f"level={partition}"
+                )
+
+            await self.complete_task_run(session, task_run, PipelineStatus.SUCCESS, records_processed=context.records_received)
+        except Exception as e:
+            await self.complete_task_run(session, task_run, PipelineStatus.FAILED, error_details={"error": str(e)})
+            context.add_error("collect_geospatial", str(e))
             raise
 
     def _get_variable_code(self, dataset_code: str) -> str:

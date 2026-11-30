@@ -307,3 +307,60 @@ register(IBGEAgregadosConnector())
 register(IBGEDemographyConnector())
 register(IBGECensusConnector())
 register(IBGEEconomyConnector())
+
+
+class IBGEGeoConnector:
+    id = "ibge_geospatial"
+    name = "IBGE Geoespacial"
+    source = "IBGE"
+    kind = "api"
+
+    def __init__(self):
+        self.loc = settings.ibge_localidades_base_url
+
+    async def health(self):
+        try:
+            async with httpx.AsyncClient(timeout=10) as c:
+                r = await c.get(f"{self.loc}/malhas/35?formato=geojson")
+                return r.status_code == 200
+        except Exception:
+            return False
+
+    async def discover_metadata(self):
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.get(f"{self.loc}/malhas?formato=geojson")
+            data = r.json()
+            return {"url": str(r.url), "layers": data.get("layers", [])}
+
+    async def collect(self, **kwargs):
+        state = kwargs.get("state", 35)
+        level = kwargs.get("level", "municipality")
+        return await self.fetch_geometries(state, level)
+
+    async def fetch_geometries(self, uf_code: int, level: str = "municipality") -> dict:
+        url = f"{self.loc}/malhas/{uf_code}?formato=geojson"
+        async with build_client() as c:
+            data, _ = await get_json(c, url)
+        return data
+
+    async def fetch_municipality_geometry(self, code: str) -> dict:
+        url = f"{self.loc}/municipios/{code}/malha?formato=geojson"
+        async with build_client() as c:
+            data, _ = await get_json(c, url)
+        return data
+
+    async def fetch_regional_groups(self, uf_code: int, level: str) -> dict:
+        level_map = {
+            "immediate": "regioes-imediatas",
+            "intermediate": "regioes-intermediarias",
+            "micro": "microrregioes",
+            "meso": "mesorregioes",
+        }
+        endpoint = level_map.get(level, "municipios")
+        url = f"{self.loc}/estados/{uf_code}/{endpoint}?formato=geojson"
+        async with build_client() as c:
+            data, _ = await get_json(c, url)
+        return data
+
+
+register(IBGEGeoConnector())

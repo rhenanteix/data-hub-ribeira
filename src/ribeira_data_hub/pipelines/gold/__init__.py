@@ -26,6 +26,7 @@ class GoldPipeline(PipelineExecutor):
         try:
             await self._build_municipality_summaries(context, session)
             await self._build_derived_indicators(context, session)
+            await self._build_spatial_indicators(context, session)
             await self._build_territorial_comparisons(context, session)
 
             version = datetime.utcnow().strftime("%Y%m%d%H%M%S")
@@ -264,6 +265,207 @@ class GoldPipeline(PipelineExecutor):
 
     async def _build_territorial_comparisons(self, context: PipelineContext, session):
         pass
+
+    async def _build_spatial_indicators(self, context: PipelineContext, session):
+        from sqlalchemy import text
+
+        territory_codes = context.territory_codes or ["3542602", "3514809"]
+
+        for code in territory_codes:
+            await self._calculate_territorial_area(context, session, code)
+            await self._calculate_population_density_spatial(context, session, code)
+            await self._calculate_compactness_index(context, session, code)
+            await self._calculate_neighbor_count(context, session, code)
+            await self._calculate_regional_accessibility(context, session, code)
+
+    async def _calculate_territorial_area(self, context: PipelineContext, session, territory_code: str):
+        from sqlalchemy import text
+
+        result = await session.execute(
+            text("SELECT area_km2 FROM silver.municipality_geometries WHERE territory_code = :code"),
+            {"code": territory_code},
+        )
+        row = result.first()
+        if row and row[0]:
+            area = float(row[0])
+            await session.execute(
+                text("""
+                    INSERT INTO gold.spatial_indicators
+                    (territory_code, indicator_code, reference_period, value, unit, methodology, source_periods, generated_at, version)
+                    VALUES (:code, 'territorial_area_km2', :period, :value, 'km2', 'Area calculated from municipal geometry (SIRGAS 2000)', :source, :gen, :ver)
+                    ON CONFLICT (territory_code, indicator_code, reference_period) DO UPDATE SET
+                        value = EXCLUDED.value,
+                        methodology = EXCLUDED.methodology,
+                        source_periods = EXCLUDED.source_periods,
+                        generated_at = EXCLUDED.generated_at,
+                        version = EXCLUDED.version
+                """),
+                {
+                    "code": territory_code,
+                    "period": str(datetime.utcnow().year),
+                    "value": area,
+                    "source": json.dumps({"source": "IBGE municipal mesh"}),
+                    "gen": datetime.utcnow(),
+                    "ver": context.gold_version or datetime.utcnow().strftime("%Y%m%d%H%M%S"),
+                },
+            )
+            context.records_inserted += 1
+
+    async def _calculate_population_density_spatial(self, context: PipelineContext, session, territory_code: str):
+        from sqlalchemy import text
+
+        pop_result = await session.execute(
+            text("""
+                SELECT value FROM silver.observations
+                WHERE territory_code = :code AND indicator_code = 'population_estimate'
+                ORDER BY reference_period DESC LIMIT 1
+            """),
+            {"code": territory_code},
+        )
+        pop_row = pop_result.first()
+        population = float(pop_row.value) if pop_row and pop_row.value else None
+
+        area_result = await session.execute(
+            text("SELECT area_km2 FROM silver.municipality_geometries WHERE territory_code = :code"),
+            {"code": territory_code},
+        )
+        area_row = area_result.first()
+        area = float(area_row[0]) if area_row and area_row[0] else None
+
+        if population and area and area > 0:
+            density = population / area
+            await session.execute(
+                text("""
+                    INSERT INTO gold.spatial_indicators
+                    (territory_code, indicator_code, reference_period, value, unit, methodology, source_periods, generated_at, version)
+                    VALUES (:code, 'population_density_spatial', :period, :value, 'persons/km2', 'Population / spatial area from geometry', :source, :gen, :ver)
+                    ON CONFLICT (territory_code, indicator_code, reference_period) DO UPDATE SET
+                        value = EXCLUDED.value,
+                        methodology = EXCLUDED.methodology,
+                        source_periods = EXCLUDED.source_periods,
+                        generated_at = EXCLUDED.generated_at,
+                        version = EXCLUDED.version
+                """),
+                {
+                    "code": territory_code,
+                    "period": str(datetime.utcnow().year),
+                    "value": density,
+                    "source": json.dumps({"population": population, "area_km2": area}),
+                    "gen": datetime.utcnow(),
+                    "ver": context.gold_version or datetime.utcnow().strftime("%Y%m%d%H%M%S"),
+                },
+            )
+            context.records_inserted += 1
+
+    async def _calculate_compactness_index(self, context: PipelineContext, session, territory_code: str):
+        from sqlalchemy import text
+
+        result = await session.execute(
+            text("""
+                SELECT ST_Area(geometry::geography) / 1000000.0 as area,
+                       ST_Length(ST_ExteriorRing(geometry)::geography) / 1000.0 as perimeter
+                FROM silver.municipality_geometries WHERE territory_code = :code
+            """),
+            {"code": territory_code},
+        )
+        row = result.first()
+        if row and row[0] and row[1] and row[1] > 0:
+            # Polsby-Popper compactness: 4π * Area / Perimeter^2
+            compactness = (4 * 3.14159 * row[0]) / (row[1] ** 2)
+            await session.execute(
+                text("""
+                    INSERT INTO gold.spatial_indicators
+                    (territory_code, indicator_code, reference_period, value, unit, methodology, source_periods, generated_at, version)
+                    VALUES (:code, 'compactness_index', :period, :value, 'index', 'Polsby-Popper compactness (4πA/P²)', :source, :gen, :ver)
+                    ON CONFLICT (territory_code, indicator_code, reference_period) DO UPDATE SET
+                        value = EXCLUDED.value,
+                        methodology = EXCLUDED.methodology,
+                        source_periods = EXCLUDED.source_periods,
+                        generated_at = EXCLUDED.generated_at,
+                        version = EXCLUDED.version
+                """),
+                {
+                    "code": territory_code,
+                    "period": str(datetime.utcnow().year),
+                    "value": compactness,
+                    "source": json.dumps({"area_km2": row[0], "perimeter_km": row[1]}),
+                    "gen": datetime.utcnow(),
+                    "ver": context.gold_version or datetime.utcnow().strftime("%Y%m%d%H%M%S"),
+                },
+            )
+            context.records_inserted += 1
+
+    async def _calculate_neighbor_count(self, context: PipelineContext, session, territory_code: str):
+        from sqlalchemy import text
+
+        result = await session.execute(
+            text("SELECT COUNT(*) FROM silver.territory_adjacency WHERE territory_code = :code"),
+            {"code": territory_code},
+        )
+        row = result.first()
+        count = row[0] if row else 0
+
+        if count > 0:
+            await session.execute(
+                text("""
+                    INSERT INTO gold.spatial_indicators
+                    (territory_code, indicator_code, reference_period, value, unit, methodology, source_periods, generated_at, version)
+                    VALUES (:code, 'neighbor_count', :period, :value, 'count', 'Number of adjacent municipalities sharing a border', :source, :gen, :ver)
+                    ON CONFLICT (territory_code, indicator_code, reference_period) DO UPDATE SET
+                        value = EXCLUDED.value,
+                        methodology = EXCLUDED.methodology,
+                        source_periods = EXCLUDED.source_periods,
+                        generated_at = EXCLUDED.generated_at,
+                        version = EXCLUDED.version
+                """),
+                {
+                    "code": territory_code,
+                    "period": str(datetime.utcnow().year),
+                    "value": float(count),
+                    "source": json.dumps({"source": "IBGE municipal adjacency"}),
+                    "gen": datetime.utcnow(),
+                    "ver": context.gold_version or datetime.utcnow().strftime("%Y%m%d%H%M%S"),
+                },
+            )
+            context.records_inserted += 1
+
+    async def _calculate_regional_accessibility(self, context: PipelineContext, session, territory_code: str):
+        from sqlalchemy import text
+
+        # Check membership in regional groups
+        result = await session.execute(
+            text("""
+                SELECT rg.level, rg.name
+                FROM silver.regional_groups rg
+                WHERE :code = ANY(rg.member_codes::text[])
+            """),
+            {"code": territory_code},
+        )
+        regions = [{"level": r[0], "name": r[1]} for r in result]
+
+        if regions:
+            await session.execute(
+                text("""
+                    INSERT INTO gold.spatial_indicators
+                    (territory_code, indicator_code, reference_period, value, unit, methodology, source_periods, generated_at, version)
+                    VALUES (:code, 'regional_group_membership', :period, :value, 'count', 'Number of regional groups the municipality belongs to', :source, :gen, :ver)
+                    ON CONFLICT (territory_code, indicator_code, reference_period) DO UPDATE SET
+                        value = EXCLUDED.value,
+                        methodology = EXCLUDED.methodology,
+                        source_periods = EXCLUDED.source_periods,
+                        generated_at = EXCLUDED.generated_at,
+                        version = EXCLUDED.version
+                """),
+                {
+                    "code": territory_code,
+                    "period": str(datetime.utcnow().year),
+                    "value": float(len(regions)),
+                    "source": json.dumps({"regions": regions}),
+                    "gen": datetime.utcnow(),
+                    "ver": context.gold_version or datetime.utcnow().strftime("%Y%m%d%H%M%S"),
+                },
+            )
+            context.records_inserted += 1
 
 
 gold_pipeline = GoldPipeline()
