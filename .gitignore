@@ -61,4 +61,4 @@ uv.lock
 
 # Environment
 .env
-.env.local
+.env.local.wrangler/
