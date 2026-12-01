@@ -1,6 +1,9 @@
 FROM python:3.12-slim
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends libproj-dev proj-data && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libproj-dev proj-data \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 RUN pip install uv && useradd -u 1000 -m appuser && chown -R appuser:appuser /app
 USER appuser
 ENV UV_CACHE_DIR=/tmp/uv-cache
