@@ -85,19 +85,27 @@ async def get_optional_user(
         return None
 
 
-def require_scopes(*required_scopes: str):
+def require_scopes(*required_scopes: str | list[str]):
+    # Normalize to list
+    scopes = []
+    for arg in required_scopes:
+        if isinstance(arg, list):
+            scopes.extend(arg)
+        else:
+            scopes.append(arg)
+    
     async def scope_checker(current: User | APIKey = Depends(get_current_user)) -> User | APIKey:
         if isinstance(current, APIKey):
-            if not any(scope in current.scopes for scope in required_scopes):
+            if not any(scope in current.scopes for scope in scopes):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"Required scopes: {', '.join(required_scopes)}",
+                    detail=f"Required scopes: {', '.join(scopes)}",
                 )
         elif isinstance(current, User):
-            if not current.is_superuser and not any(role in current.roles for role in required_scopes):
+            if not current.is_superuser and not any(role in current.roles for role in scopes):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"Required roles: {', '.join(required_scopes)}",
+                    detail=f"Required roles: {', '.join(scopes)}",
                 )
         return current
     return scope_checker
