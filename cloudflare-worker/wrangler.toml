@@ -1,0 +1,16 @@
+name = "ribeira-data-edge"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ribeira-data"
+database_id = "02f58674-8f3f-4de5-a8a0-2b80b9aafbbf"
+
+[vars]
+ENVIRONMENT = "production"
+
+# [[routes]]
+# pattern = "api.ribeira.tech/v2/*"
+# zone_name = "ribeira.tech"

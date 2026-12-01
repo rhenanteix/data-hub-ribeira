@@ -948,6 +948,9 @@ def catalog_search(
     asyncio.run(run())
 
 
+from .config.vale_do_ribeira import VALE_DO_RIBEIRA_CODES, VALE_DO_RIBEIRA_CODES_CSV, VALE_DO_RIBEIRA_MUNICIPIOS
+
+
 @catalog_app.command("ingest-domain")
 def catalog_ingest_domain(
     domain: str = typer.Option(..., "--domain", help="Domain: education, employment, labor, finance, weather, tourism"),
@@ -1001,6 +1004,76 @@ def catalog_ingest_domain(
                         typer.echo(f"      Validation errors: {len(errors)}")
 
     asyncio.run(run())
+
+
+@catalog_app.command("ingest-vale-do-ribeira")
+def catalog_ingest_vale_do_ribeira(
+    domain: str = typer.Option(..., "--domain", help="Domain: education, employment, labor, finance, weather, tourism"),
+    year: int | None = typer.Option(None, "--year"),
+):
+    """Ingest domain data for all 23 Vale do Ribeira municipalities."""
+    async def run():
+        from .connectors.registry.registry import get
+
+        domain_connectors = {
+            "education": "inep_education",
+            "employment": "caged_employment",
+            "labor": "rais_labor_market",
+            "finance": "siconfi_public_finance",
+            "weather": "inmet_weather",
+            "tourism": "turismo_tourism",
+        }
+
+        connector_id = domain_connectors.get(domain)
+        if not connector_id:
+            typer.echo(f"Unknown domain: {domain}")
+            raise typer.Exit(1)
+
+        connector = get(connector_id)
+        if not connector:
+            typer.echo(f"Connector not found: {connector_id}")
+            raise typer.Exit(1)
+
+        muni_codes = VALE_DO_RIBEIRA_CODES
+        typer.echo(f"Ingesting {domain} data for {len(muni_codes)} Vale do Ribeira municipalities...")
+        typer.echo(f"Codes: {VALE_DO_RIBEIRA_CODES_CSV}")
+
+        datasets = await connector.discover_datasets()
+        for ds in datasets:
+            typer.echo(f"  Dataset: {ds['external_id']} - {ds['name']}")
+            resources = await connector.discover_resources(ds["external_id"])
+            for res in resources:
+                if year and str(year) not in res.get("name", ""):
+                    continue
+                typer.echo(f"    Resource: {res['name']} ({res['format']})")
+                file_info = await connector.download_resource(res, f"/tmp/{domain}_{res['resource_id']}")
+                if file_info.get("success"):
+                    parsed = await connector.parse_resource(file_info["file_path"], res)
+                    # Filter to only Vale do Ribeira municipalities
+                    filtered = [r for r in parsed if r.get("municipality_code", r.get("code_muni", r.get("municipio_codigo", ""))) in muni_codes]
+                    typer.echo(f"      Parsed {len(parsed)} records, filtered to {len(filtered)} for Vale do Ribeira")
+                    transformed = await connector.transform_data(filtered, ds)
+                    typer.echo(f"      Transformed {len(transformed)} records")
+                    validated, errors = await connector.validate_data(transformed, ds)
+                    if validated:
+                        result = await connector.publish_data(transformed, ds)
+                        typer.echo(f"      Published: {result}")
+                    else:
+                        typer.echo(f"      Validation errors: {len(errors)}")
+
+    asyncio.run(run())
+
+
+@catalog_app.command("list-vale-do-ribeira")
+def catalog_list_vale_do_ribeira():
+    """List all 23 Vale do Ribeira municipalities with IBGE codes."""
+    typer.echo("VALE DO RIBEIRA - 23 Municípios:")
+    typer.echo("=" * 50)
+    for m in VALE_DO_RIBEIRA_MUNICIPIOS:
+        typer.echo(f"  {m['code_ibge7']} | {m['name']} | {m['uf']}")
+    typer.echo("=" * 50)
+    typer.echo(f"Total: {len(VALE_DO_RIBEIRA_MUNICIPIOS)}")
+    typer.echo(f"CSV: {VALE_DO_RIBEIRA_CODES_CSV}")
 
 
 @catalog_app.command("process")
@@ -1093,6 +1166,36 @@ def territory_populate():
         typer.echo("Done")
 
     asyncio.run(run())
+
+
+@territory_app.command("resolve-vale-do-ribeira")
+def territory_resolve_vale_do_ribeira():
+    """Resolve all 23 Vale do Ribeira municipalities."""
+    async def run():
+        from .territory.resolver import territory_resolver
+        from .config.vale_do_ribeira import VALE_DO_RIBEIRA_CODES, VALE_DO_RIBEIRA_MUNICIPIOS
+
+        typer.echo("Resolving all 23 Vale do Ribeira municipalities...")
+        for m in VALE_DO_RIBEIRA_MUNICIPIOS:
+            result = await territory_resolver.resolve(m["code_ibge7"], "ibge7")
+            status = "OK" if result.resolved_code else "FAILED"
+            typer.echo(f"{status} | {result.input_value} -> {result.resolved_code} | {result.resolved_name} | {result.resolved_uf}")
+
+    asyncio.run(run())
+
+
+@territory_app.command("list-vale-do-ribeira")
+def territory_list_vale_do_ribeira():
+    """List all 23 Vale do Ribeira municipalities with IBGE codes."""
+    from .config.vale_do_ribeira import VALE_DO_RIBEIRA_MUNICIPIOS, VALE_DO_RIBEIRA_CODES_CSV
+
+    typer.echo("VALE DO RIBEIRA - 23 Municípios:")
+    typer.echo("=" * 50)
+    for m in VALE_DO_RIBEIRA_MUNICIPIOS:
+        typer.echo(f"  {m['code_ibge7']} | {m['name']} | {m['uf']}")
+    typer.echo("=" * 50)
+    typer.echo(f"Total: {len(VALE_DO_RIBEIRA_MUNICIPIOS)}")
+    typer.echo(f"CSV: {VALE_DO_RIBEIRA_CODES_CSV}")
 
 
 doctor_app = typer.Typer()

@@ -1,0 +1,20 @@
+{
+  "name": "ribeira-data-edge",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "d1:create": "wrangler d1 create ribeira-data",
+    "d1:migrate": "wrangler d1 migrations create ribeira-data init_schema && wrangler d1 migrations apply ribeira-data",
+    "d1:export": "node scripts/export-to-d1.js"
+  },
+  "dependencies": {
+    "hono": "^4.5.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240101.0",
+    "typescript": "^5.5.0",
+    "wrangler": "^4.169.1"
+  }
+}

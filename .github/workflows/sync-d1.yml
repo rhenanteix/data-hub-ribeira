@@ -1,0 +1,82 @@
+name: Sync Gold Views to Cloudflare D1
+
+on:
+  schedule:
+    - cron: '0 * * * *'  # Hourly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+        env:
+          UV_INSTALL_DIR: ${{ runner.temp }}/uv
+
+      - name: Export Gold views to CSV
+        run: |
+          # This would run against your PostgreSQL instance
+          # For now, we assume the export runs on your server
+          echo "Run sync_to_d1.py on your PostgreSQL host"
+          echo "Then upload CSVs as artifacts or to R2"
+
+      - name: Upload CSV artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-export
+          path: /tmp/d1_export/*.csv
+          retention-days: 1
+
+  deploy-d1:
+    needs: sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download CSV artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: d1-export
+          path: ./d1_export
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Wrangler
+        run: npm install -g wrangler
+
+      - name: Convert CSV to SQL
+        run: |
+          cd cloudflare-worker
+          npm install
+          for f in ../d1_export/*.csv; do
+            table=$(basename "$f" .csv)
+            node scripts/csv-to-sql.js "$f" "$table" > "/tmp/${table}.sql"
+            wrangler d1 execute ribeira-data --file="/tmp/${table}.sql" --remote
+          done
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy Worker
+        run: |
+          cd cloudflare-worker
+          wrangler deploy --env production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
