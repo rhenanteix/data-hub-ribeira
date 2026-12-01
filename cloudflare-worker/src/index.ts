@@ -159,6 +159,25 @@ app.get('/v2/territory/coverage', async (c) => {
   return c.json(results);
 });
 
+// --- Territory List (Vale do Ribeira only) ---
+app.get('/v2/territory/municipalities', async (c) => {
+  await validateKey(c);
+  const uf = c.req.query('uf');
+  const limit = parseInt(c.req.query('limit') || '100');
+  const offset = parseInt(c.req.query('offset') || '0');
+
+  let q = 'SELECT code_ibge7, code_ibge6, name, uf, population, area_km2 FROM municipality_codes WHERE is_active = 1';
+  const params: any[] = [];
+
+  if (uf) { q += ' AND uf = ?'; params.push(uf.toUpperCase()); }
+
+  q += ' ORDER BY name LIMIT ? OFFSET ?';
+  params.push(limit, offset);
+
+  const result = await c.env.DB.prepare(q).bind(...params).all();
+  return c.json(result.results);
+});
+
 // --- Catalog Connectors ---
 app.get('/v2/catalog/connectors', async (c) => {
   await validateKey(c);

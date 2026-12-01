@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Export Gold materialized views to CSV for Cloudflare D1 import
+Export Gold materialized views to CSV for Cloudflare D1 import (Vale do Ribeira only)
 Run: python3 sync_to_d1.py
 """
 
@@ -14,6 +14,16 @@ from ribeira_data_hub.core.database import SessionLocal
 from sqlalchemy import text
 
 OUTPUT_DIR = '/tmp/d1_export'
+
+# 22 Vale do Ribeira municipalities
+VALE_CODES = [
+    '3502705', '3505351', '3505401', '3509254', '3509908',
+    '3514809', '3520301', '3520426', '3521200', '3522158',
+    '3522653', '3523305', '3524600', '3526100', '3526209',
+    '3529906', '3536208', '3537206', '3542602', '3542800',
+    '3549953', '3551801'
+]
+VALE_CODES_SQL = "(" + ",".join(f"'{c}'" for c in VALE_CODES) + ")"
 
 TABLES = [
     ('gold.territory_summary', 'territory_summary.csv'),
@@ -32,7 +42,7 @@ async def export_tables():
     async with SessionLocal() as session:
         for table, filename in TABLES:
             print(f"Exporting {table}...")
-            result = await session.execute(text(f"SELECT * FROM {table}"))
+            result = await session.execute(text(f"SELECT * FROM {table} WHERE municipality_code IN {VALE_CODES_SQL}"))
             rows = result.fetchall()
             
             if not rows:
@@ -50,11 +60,11 @@ async def export_tables():
             
             print(f"  ✅ {len(rows)} rows → {filepath}")
 
-        # Also export territory codes for resolver
-        print("Exporting territory.municipality_codes...")
-        result = await session.execute(text("""
+        # Also export territory codes for resolver (only Vale do Ribeira)
+        print("Exporting territory.municipality_codes (Vale do Ribeira only)...")
+        result = await session.execute(text(f"""
             SELECT code_ibge7, code_ibge6, name, uf, population, area_km2, latitude, longitude
-            FROM territory.municipality_codes WHERE is_active = true
+            FROM territory.municipality_codes WHERE is_active = true AND code_ibge7 IN {VALE_CODES_SQL}
         """))
         rows = result.fetchall()
         columns = result.keys()

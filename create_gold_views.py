@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Create Gold materialized views for v2 domain summary endpoints
+Create Gold materialized views for v2 domain summary endpoints (Vale do Ribeira only)
 Run: python3 create_gold_views.py
 """
 
@@ -12,14 +12,28 @@ sys.path.insert(0, '/app/src' if os.path.exists('/app/src') else '/Users/rhenan/
 from ribeira_data_hub.core.database import SessionLocal
 from sqlalchemy import text
 
+# 22 Vale do Ribeira municipalities
+VALE_CODES = [
+    '3502705', '3505351', '3505401', '3509254', '3509908',
+    '3514809', '3520301', '3520426', '3521200', '3522158',
+    '3522653', '3523305', '3524600', '3526100', '3526209',
+    '3529906', '3536208', '3537206', '3542602', '3542800',
+    '3549953', '3551801'
+]
+VALE_CODES_SQL = "(" + ",".join(f"'{c}'" for c in VALE_CODES) + ")"
+
 async def create_gold_views():
     async with SessionLocal() as session:
-        print("Creating Gold materialized views...")
+        print("Creating Gold materialized views (Vale do Ribeira only)...")
         
         # 1. Gold view: territory summary (aggregated by municipality)
         print("  Creating gold.territory_summary...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.territory_summary AS
+            WITH vale AS (
+                SELECT * FROM territory.municipality_codes 
+                WHERE code_ibge7 IN {VALE_CODES_SQL}
+            )
             SELECT 
                 t.code_ibge7 as municipality_code,
                 t.name as municipality_name,
@@ -52,7 +66,7 @@ async def create_gold_views():
                 tou.estabelecimentos_hospedagem,
                 tou.leitos_total,
                 tou.chegadas_turistas
-            FROM territory.municipality_codes t
+            FROM vale t
             LEFT JOIN LATERAL (
                 SELECT 
                     max(year) as latest_year,
@@ -109,7 +123,7 @@ async def create_gold_views():
         
         # 2. Gold view: education domain summary
         print("  Creating gold.education_summary...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.education_summary AS
             SELECT 
                 municipality_code,
@@ -125,13 +139,14 @@ async def create_gold_views():
                 max(CASE WHEN indicator_code = 'taxa_reprovacao' THEN value END) as taxa_reprovacao,
                 max(CASE WHEN indicator_code = 'taxa_abandono' THEN value END) as taxa_abandono
             FROM domain.education_inep
+            WHERE municipality_code IN {VALE_CODES_SQL}
             GROUP BY municipality_code, year
             ORDER BY municipality_code, year
         """))
         
         # 3. Gold view: employment domain summary
         print("  Creating gold.employment_summary...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.employment_summary AS
             SELECT 
                 municipality_code,
@@ -142,13 +157,14 @@ async def create_gold_views():
                 max(CASE WHEN indicator_code = 'saldo' THEN value END) as saldo,
                 max(CASE WHEN indicator_code = 'estoque' THEN value END) as estoque
             FROM domain.employment_caged
+            WHERE municipality_code IN {VALE_CODES_SQL}
             GROUP BY municipality_code, year, month
             ORDER BY municipality_code, year, month
         """))
         
         # 4. Gold view: labor domain summary
         print("  Creating gold.labor_summary...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.labor_summary AS
             SELECT 
                 municipality_code,
@@ -159,13 +175,14 @@ async def create_gold_views():
                 max(CASE WHEN indicator_code = 'grau_instrucao_medio' THEN value END) as grau_instrucao_medio,
                 max(CASE WHEN indicator_code = 'idade_media' THEN value END) as idade_media
             FROM domain.labor_rais
+            WHERE municipality_code IN {VALE_CODES_SQL}
             GROUP BY municipality_code, year
             ORDER BY municipality_code, year
         """))
         
         # 5. Gold view: finance domain summary
         print("  Creating gold.finance_summary...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.finance_summary AS
             SELECT 
                 municipality_code,
@@ -179,13 +196,14 @@ async def create_gold_views():
                 max(CASE WHEN indicator_code = 'divida_consolidada' THEN value END) as divida_consolidada,
                 max(CASE WHEN indicator_code = 'resultado_primario' THEN value END) as resultado_primario
             FROM domain.finance_siconfi
+            WHERE municipality_code IN {VALE_CODES_SQL}
             GROUP BY municipality_code, year, period
             ORDER BY municipality_code, year, period
         """))
         
         # 6. Gold view: weather domain summary (annual)
         print("  Creating gold.weather_summary...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.weather_summary AS
             SELECT 
                 municipality_code,
@@ -197,13 +215,14 @@ async def create_gold_views():
                 avg(CASE WHEN indicator_code = 'umidade_relativa' THEN value END) as umidade_media_anual,
                 avg(CASE WHEN indicator_code = 'velocidade_vento' THEN value END) as vento_media_anual
             FROM domain.weather_inmet
+            WHERE municipality_code IN {VALE_CODES_SQL}
             GROUP BY municipality_code, year
             ORDER BY municipality_code, year
         """))
         
         # 7. Gold view: tourism domain summary
         print("  Creating gold.tourism_summary...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.tourism_summary AS
             SELECT 
                 municipality_code,
@@ -215,13 +234,14 @@ async def create_gold_views():
                 max(CASE WHEN indicator_code = 'taxa_ocupacao' THEN value END) as taxa_ocupacao,
                 max(CASE WHEN indicator_code = 'receita_turismo' THEN value END) as receita_turismo
             FROM domain.tourism_turismo
+            WHERE municipality_code IN {VALE_CODES_SQL}
             GROUP BY municipality_code, year
             ORDER BY municipality_code, year
         """))
         
         # 8. Gold view: domain summary unified (for v2 /domain/summary endpoint)
         print("  Creating gold.domain_summary_unified...")
-        await session.execute(text("""
+        await session.execute(text(f"""
             CREATE MATERIALIZED VIEW IF NOT EXISTS gold.domain_summary_unified AS
             SELECT 
                 o.territory_code as municipality_code,
@@ -236,6 +256,7 @@ async def create_gold_views():
             FROM silver.observations o
             JOIN territory.municipality_codes t ON t.code_ibge7 = o.territory_code
             WHERE o.value_status = 'validated'
+            AND o.territory_code IN {VALE_CODES_SQL}
             ORDER BY o.territory_code, o.indicator_code, o.reference_period
         """))
         
@@ -283,6 +304,11 @@ async def create_gold_views():
         """))
         views = [row[0] for row in result]
         print(f"\nCreated views: {views}")
+        
+        # Verify counts
+        for view in views:
+            count = await session.execute(text(f"SELECT count(*) FROM gold.{view}"))
+            print(f"  gold.{view}: {count.scalar()} rows")
 
 if __name__ == '__main__':
     asyncio.run(create_gold_views())
